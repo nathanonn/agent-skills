@@ -9,7 +9,7 @@ const USAGE =
   'Keys: mode (auto/ask/off; enabled on/off is the old name for ask/off); ' +
   'notify, midTurnToast, continue, focusAutoCompact, afterAutoCompact (on/off, or true/false); ' +
   'percent, tokens, stepPercent, stepTokens, cycleWindow (numbers); maxWait (minutes, decimals ok), reserve (whole tokens or auto), maxCycles (whole number); 0 = no limit for maxWait, reserve, maxCycles; ' +
-  'handoffDir (a folder, or none); trigger (percent/tokens/either); whenBusy (dialog/suggest, ask mode only)\n' +
+  'interactive (auto/on/off: auto counts Claude Code cloud sessions as interactive); handoffDir (a folder, or none); trigger (percent/tokens/either); whenBusy (dialog/suggest, ask mode only)\n' +
   'pause: no alerts and no auto cycles for this session; resume: back on.'
 
 function fmtLimits(c: Config): string {
@@ -27,7 +27,7 @@ function fmtConfig(c: Config): string {
     fmtLimits(c),
     `maxWait ${limit(c.maxWait, ' min')} · reserve ${c.reserve === 'auto' ? 'auto (min 80k, 15% of the auto-compact threshold)' : c.reserve === 0 ? 'no check' : formatTokens(c.reserve)} · ` +
       `maxCycles ${limit(c.maxCycles, '')} per ${c.cycleWindow} min · focusAutoCompact ${onOff(c.focusAutoCompact)} · ` +
-      `afterAutoCompact ${onOff(c.afterAutoCompact)} · handoffDir ${c.handoffDir || 'none (./handoff/)'}`,
+      `afterAutoCompact ${onOff(c.afterAutoCompact)} · interactive ${c.interactive} · handoffDir ${c.handoffDir || 'none (./handoff/)'}`,
   ].join('\n')
 }
 
@@ -37,11 +37,11 @@ function storedConfig(c: Config): Config & { enabled: boolean } {
 }
 
 /** What the session is doing right now, from the hooks module (flow, queued compaction, queued prompts). */
-export type StatusExtra = { flow: string; queued: string; now: number; interactive?: boolean }
+export type StatusExtra = { flow: string; queued: string; now: number; interactive?: boolean; cloud?: boolean }
 
 function autoState(cfg: Config, s: SessionState, cycles: number, interactive: boolean): string {
   if (cfg.mode !== 'auto') return `Auto: not on (mode ${cfg.mode})`
-  if (!interactive) return 'Auto: never in a non-interactive run'
+  if (!interactive) return 'Auto: never in a non-interactive run (set interactive on to allow)'
   if (s.paused) return 'Auto: paused (see the Paused line)'
   if (s.autoHeld) return 'Auto: held by the loop breaker until the fill drops below the first threshold'
   if (cfg.maxCycles > 0 && cycles >= cfg.maxCycles) return 'Auto: cycle cap reached, so crossings use the dialog'
@@ -69,6 +69,7 @@ export function statusText(
           ...(s.paused
             ? [`Paused: yes, in every mode (/context-alert resume to undo). The focus rewrite of Claude Code's own auto-compaction ${cfg.focusAutoCompact ? 'is on and still runs while paused' : 'is off (focusAutoCompact)'}`]
             : []),
+          ...(extra.cloud ? ['Interactive: yes (cloud session)'] : []),
           autoState(cfg, s, cycles, extra.interactive !== false),
           `Auto cycles in the last ${cfg.cycleWindow} min: ${cycles}${cfg.maxCycles > 0 ? ` of ${cfg.maxCycles}` : ' (no cap)'}`,
           `Flow: ${extra.flow}`,
@@ -102,7 +103,7 @@ export type CommandEffects = {
   /** `resume`: an alert may be due now. */
   onResume?: () => void
   /** The flow and queued prompts, for `status`. */
-  runtimeStatus?: () => Promise<{ flow: string; queued: string; interactive?: boolean }>
+  runtimeStatus?: () => Promise<{ flow: string; queued: string; interactive?: boolean; cloud?: boolean }>
 }
 
 /** Serves `/context-alert <args>`; returns the text to print. */

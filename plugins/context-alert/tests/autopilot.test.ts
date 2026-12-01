@@ -1,11 +1,11 @@
 // Headless tests for autopilot (0.3.0, proposal 07): auto mode, wait-or-go, auto cancel, guardrails, S4, status.
-import { test, expect } from 'claude-code/testing'
+import { test, expect, mock } from 'claude-code/testing'
 import {
   afterAutoHandoffPrompt, autoCancelledToast, autoHandoffArgs, autoDoneNotification, autoHandoffPrompt, autoMidTurnToast, autoStartToast,
   continuePrompt, focusInstructions,
 } from '../hooks/flow-logic'
 import { CYCLE_NOTE, NO_PATH_AUTO_FOCUS } from '../hooks/logic'
-import { measure, NOW, settle, turnEnd, turnEndAs, turnStart, typed, world, writeMd, type Dollar, type World } from './world'
+import { measure, NOW, settle, turnEnd, turnEndAs, turnStart, typed, world, writeMd, type Dollar, type On, type World } from './world'
 
 const DOC = '/p/handoff/20261124_01_x.md'
 const MIN = 60_000
@@ -1362,4 +1362,50 @@ test('F18: mode wins over a stale enabled flag when read back', async ($, on) =>
   const w = world($, on, { store: { config: { mode: 'auto', enabled: false } } })
   await cross($, w)
   expect(flowsStarted(w)).toBe(1)
+})
+
+// ---- 0.3.1: cloud sessions count as interactive ----
+
+async function withRemoteEnv<T>(on: On, value: string | undefined, fn: () => Promise<T>): Promise<T> {
+  mock.env(on, value === undefined ? {} : { CLAUDE_CODE_REMOTE: value })
+  return fn()
+}
+
+async function startHeadless($: Dollar, w: World): Promise<void> {
+  await $.session.start({ cwd: '/', surface: null, isInteractive: false })
+  await settle(w)
+}
+
+test('cloud: not interactive per Claude Code but CLAUDE_CODE_REMOTE set: auto flow starts', async ($, on) => {
+  await withRemoteEnv(on, 'true', async () => {
+    const w = world($, on, { store: { config: AUTO } })
+    await startHeadless($, w)
+    await cross($, w)
+    expect(flowsStarted(w)).toBe(1)
+    expect(w.logs.some((l) => l.includes('interactive=true (host false, remote env true, setting auto)'))).toBe(true)
+    expect((await typed($, 'context-alert', 'status')).text).toContain('Interactive: yes (cloud session)')
+  })
+})
+
+test('cloud: interactive off keeps the host flag alone: no auto flow', async ($, on) => {
+  await withRemoteEnv(on, 'true', async () => {
+    const w = world($, on, { store: { config: { ...AUTO, interactive: 'off' } } })
+    await startHeadless($, w)
+    await cross($, w)
+    expect(flowsStarted(w)).toBe(0)
+    expect(w.submits.length).toBe(0)
+    expect((await typed($, 'context-alert', 'status')).text).toContain('set interactive on to allow')
+  })
+})
+
+test('interactive on: a non-cloud, non-interactive session is auto-capable; set takes effect at once', async ($, on) => {
+  await withRemoteEnv(on, undefined, async () => {
+    const w = world($, on, { store: { config: AUTO } })
+    await startHeadless($, w)
+    expect((await typed($, 'context-alert', 'status')).text).toContain('Auto: never in a non-interactive run')
+    expect((await typed($, 'context-alert', 'set interactive on')).text).toContain('interactive = on')
+    expect((await typed($, 'context-alert', 'status')).text).toContain('Auto: on')
+    await cross($, w)
+    expect(flowsStarted(w)).toBe(1)
+  })
 })

@@ -4,7 +4,7 @@ import {
   extractHandoffPath, extractSkillHandoffPath, staleSessionKeys, formatTokens,
   shortPath, questionText, dialogOptions, resetTiers, isMarkdownWrite, shouldToast, handoffPathFromWrite, extractSlashHandoffPath,
   classifyAskError, isBusyStatus, skillNameOf, crossed, belowFirst,
-  effectiveReserve, waitDecision, roomLeft, cycleAllowed, withAutoStart, appendInstructions, dirWithSlash,
+  effectiveReserve, effectiveInteractive, detectRemote, parseRemoteEnv, waitDecision, roomLeft, cycleAllowed, withAutoStart, appendInstructions, dirWithSlash,
 } from '../hooks/logic'
 
 const EITHER = { ...DEFAULTS, trigger: 'either' as const }
@@ -457,5 +457,46 @@ describe('autopilot after review 03', () => {
     expect(parseSet('cycleWindow', '0.5')).toEqual({ ok: true, key: 'cycleWindow', value: 0.5 })
     expect(parseSet('reserve', '0.5').ok).toBe(false)
     expect(parseSet('maxCycles', '0.5').ok).toBe(false)
+  })
+})
+
+describe('interactive setting', () => {
+  test('effectiveInteractive covers all 3x2x2 combinations', () => {
+    const want = (setting: 'auto' | 'on' | 'off', host: boolean, remote: boolean) =>
+      setting === 'on' ? true : setting === 'off' ? host : host || remote
+    for (const setting of ['auto', 'on', 'off'] as const) {
+      for (const host of [true, false]) {
+        for (const remote of [true, false]) expect(effectiveInteractive(setting, host, remote)).toBe(want(setting, host, remote))
+      }
+    }
+    expect(effectiveInteractive('auto', false, true)).toBe(true)
+    expect(effectiveInteractive('off', false, true)).toBe(false)
+    expect(effectiveInteractive('auto', false, false)).toBe(false)
+  })
+  test('parseRemoteEnv and detectRemote', async () => {
+    expect(parseRemoteEnv('true')).toBe(true)
+    expect(parseRemoteEnv('TRUE')).toBe(true)
+    expect(parseRemoteEnv('1')).toBe(true)
+    expect(parseRemoteEnv('0')).toBe(false)
+    expect(parseRemoteEnv('')).toBe(false)
+    expect(parseRemoteEnv(undefined)).toBe(false)
+    expect(await detectRemote(() => Promise.resolve('true'))).toBe(true)
+    expect(await detectRemote(() => undefined)).toBe(false)
+    expect(await detectRemote(() => Promise.reject(new Error('no env')))).toBe(undefined)
+  })
+  test('default is auto; a junk stored value falls back to auto', () => {
+    expect(DEFAULTS.interactive).toBe('auto')
+    expect(mergeConfig({ interactive: 'off' }).interactive).toBe('off')
+    expect(mergeConfig({ interactive: 'on' }).interactive).toBe('on')
+    expect(mergeConfig({ interactive: 'maybe' }).interactive).toBe('auto')
+    expect(mergeConfig({ interactive: true }).interactive).toBe('auto')
+  })
+  test('parseSet accepts auto/on/off and refuses junk', () => {
+    expect(parseSet('interactive', 'ON')).toEqual({ ok: true, key: 'interactive', value: 'on' })
+    expect(parseSet('interactive', 'off')).toEqual({ ok: true, key: 'interactive', value: 'off' })
+    expect(parseSet('interactive', 'auto')).toEqual({ ok: true, key: 'interactive', value: 'auto' })
+    const bad = parseSet('interactive', 'sometimes')
+    expect(bad.ok).toBe(false)
+    if (!bad.ok) expect(bad.error).toContain('interactive takes auto, on or off')
   })
 })
