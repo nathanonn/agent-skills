@@ -694,7 +694,7 @@ async function nudgeToContinue($: EngineInterface, rt: Runtime, path: string | u
 }
 
 /** The live flow and what is queued, for `/context-alert status`. Never throws. */
-export async function runtimeStatus($: EngineInterface, rt: Runtime): Promise<{ flow: string; queued: string; interactive: boolean }> {
+export async function runtimeStatus($: EngineInterface, rt: Runtime): Promise<{ flow: string; queued: string; interactive: boolean; cloud: boolean }> {
   let flow = 'none'
   const f = rt.flow
   if (f) {
@@ -720,5 +720,5 @@ export async function runtimeStatus($: EngineInterface, rt: Runtime): Promise<{ 
     `continue prompt armed ${rt.nudgeAfterCompact ? 'yes' : 'no'}`,
     `after-compaction prompt ${rt.afterAuto ? `queued (${rt.afterAuto.kind})` : 'none'}`,
   ].join(' · ')
-  return { flow, queued, interactive: rt.interactive }
+  return { flow, queued, interactive: rt.interactive, cloud: rt.interactive && rt.remote && !rt.hostInteractive }
 }

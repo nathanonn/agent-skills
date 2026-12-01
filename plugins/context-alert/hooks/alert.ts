@@ -2,7 +2,7 @@ import type { EngineInterface } from 'claude-code'
 import { compactNow, endFlow, runHandoff, startFlow, type Flow } from './flow'
 import { autoStartToast, type TurnOrigin } from './flow-logic'
 import {
-  classifyAskError, CYCLE_NOTE, cycleAllowed, dialogOptions, formatTokens, isBusyStatus, isEnabled, nextThreshold, questionText,
+  classifyAskError, CYCLE_NOTE, cycleAllowed, dialogOptions, effectiveInteractive, formatTokens, isBusyStatus, isEnabled, nextThreshold, questionText,
   rearm, shouldFire, type Asked, type Config, type SessionState,
 } from './logic'
 import { loadConfig, recordAutoStart, recordTier, unrecordTier, updateSession } from './state'
@@ -18,8 +18,12 @@ export type Runtime = {
   pending: boolean
   /** A dialog (or its decision) is in flight: no second one. */
   asking: boolean
-  /** False for `-p` and SDK runs (session.start's isInteractive). */
+  /** The effective value every gate reads: `effectiveInteractive(config.interactive, hostInteractive, remote)`. */
   interactive: boolean
+  /** session.start's isInteractive (false for `-p`, SDK runs and Claude Code cloud sessions). */
+  hostInteractive: boolean
+  /** A Claude Code cloud session (CLAUDE_CODE_REMOTE); false when unset or unreadable. */
+  remote: boolean
   /** `background_tasks` length from the last classic.Stop. */
   backgroundTasks: number
   /** Config cache, refreshed on every measure and by /context-alert set and reset. */
@@ -97,7 +101,7 @@ export function resetConversation(rt: Runtime): void {
 }
 
 export const newRuntime = (): Runtime => ({
-  mainTurnRunning: false, pending: false, asking: false, interactive: true, backgroundTasks: 0, refusals: 0,
+  mainTurnRunning: false, pending: false, asking: false, interactive: true, hostInteractive: true, remote: false, backgroundTasks: 0, refusals: 0,
   compacting: false, notifyOnCompact: false, epoch: 0, handoffSinceCompact: false, loopCheck: false,
 })
 
@@ -109,7 +113,13 @@ export async function getConfig($: EngineInterface, rt: Runtime): Promise<Config
 
 export async function refreshConfig($: EngineInterface, rt: Runtime): Promise<Config> {
   rt.config = await loadConfig($)
+  applyInteractive(rt)
   return rt.config
+}
+
+/** Recompute the effective `rt.interactive` from the cached config and the two host facts. */
+export function applyInteractive(rt: Runtime): void {
+  rt.interactive = effectiveInteractive(rt.config?.interactive ?? 'auto', rt.hostInteractive, rt.remote)
 }
 
 /** busy = an agent pending, running or waiting, or background work seen at the last Stop. */

@@ -2,7 +2,7 @@
 
 A Claude Code mod that notices when your context window is getting heavy and offers to write a handoff doc before compaction, or, in auto mode, writes the handoff, compacts and carries on by itself.
 
-Version 0.3.0 · Works with: Claude Code plugin (marketplace install only)
+Version 0.3.1 · Works with: Claude Code plugin (marketplace install only)
 
 **Beta.** The core flow is verified live.
 
@@ -39,7 +39,7 @@ If a handoff was already written in this session, the two handoff options read "
 
 - **Tiers.** After the first alert it asks again every +15 percentage points by default (+150k tokens in tokens mode; whichever comes first in either mode) above the fill recorded at the last alert (for example, an alert at 41% is followed by one at 56%). That fill is recorded when the dialog opens, so the step-up applies after any answer until a compaction resets it. A tier counts as used only once the dialog actually opens (or the suggestion is shown); a held or refused alert is retried at the next idle point. **Any compaction** (`/compact`, auto-compact, or one of the options above) starts the tiers over at the first threshold, whatever the fill after it. A `/clear` does too, once the fill drops below the first threshold. The step-up only applies while you keep going without compacting.
 - **One dialog at a time.** While a dialog is open, a new tier does not open a second one.
-- **Notification.** On by default. When the dialog opens (or the suggestion is raised), a desktop or phone notification is sent too. Headless runs (`-p`) send none. Turn it off with `/context-alert set notify false`.
+- **Notification.** On by default. When the dialog opens (or the suggestion is raised), a desktop or phone notification is sent too. Headless runs (`-p`, SDK) send none; cloud sessions count as interactive (see `interactive`). Turn it off with `/context-alert set notify false`.
 - **Mid-turn toast.** On by default. If a long turn crosses a threshold, one toast per tier says so. The dialog still waits for the turn to end. In auto mode the toast says the auto handoff-compact runs when the turn ends. It stays silent while paused.
 - **Sub-agents.** Their turns never trigger an alert.
 - **Main session only.** The plugin acts for the main agent alone. No sub-agent event (turn, tool call, compaction, Stop, or a handoff-doc Skill call) raises an alert or toast, records a handoff path, resets the tiers, or moves the "Handoff, then compact" flow. Running sub-agents only count as busy for `whenBusy`.
@@ -124,7 +124,7 @@ Set the threshold once and the session hands off, compacts and carries on by its
 
 Each cycle writes one line to the debug log: the path, whether it waited, how many agents were left running, and why it went (`no agents`, `all done`, `room`, `maxWait`).
 
-Auto mode never runs in a non-interactive run (`-p`, SDK).
+Auto mode never runs in a non-interactive run (`-p`, SDK) unless `interactive on`. Claude Code cloud sessions count as interactive by default (`interactive auto`).
 
 ### Cancel
 
@@ -162,7 +162,7 @@ The manual command and the dialog keep asking for a path when none is known.
 | Cycle cap | At most `maxCycles` (3) auto cycles within `cycleWindow` (60 min). Past that, the crossing opens the ask-mode dialog instead, with the toast `Auto paused: N cycles in the last M min.` |
 | Loop breaker | After an auto cycle's compaction lands, the mod reads the fill. If it is still past the first threshold, auto is held for this session until the fill drops below it (crossings meanwhile use the dialog), and you get `Compaction left context at X%; auto handoff paused.` The size comes from the compaction's own result (`tokensAfter`), else the breakdown's estimate. Only when neither is available does the first later measure decide, which also holds a turn's growth |
 | Pause | `/context-alert pause` stops all alerts and auto cycles for this session and stops a running auto flow. `/context-alert resume` undoes it (and lets go of an auto hold). `/handoff-compact` works while paused. The focus rewrite of Claude Code's own auto-compaction keeps running while paused (`focusAutoCompact off` turns it off), and `status` says so |
-| Headless | Never auto in `-p` / SDK runs |
+| Headless | Never auto in `-p` / SDK runs (unless `interactive on`); cloud sessions count as interactive |
 | Status | `/context-alert status` shows the mode, the limits, a `Paused` line in every mode, `held`, cycles in the window, the live flow (writing, or waiting for N agents with `maxWait` and room left), and any compaction or prompt queued |
 
 ## The `/context-alert` command
@@ -199,6 +199,7 @@ Anything else after `reset` prints the usage text and changes nothing.
 | `cycleWindow` | `60` | minutes (decimals allowed, above 0). The window `maxCycles` counts over |
 | `focusAutoCompact` | `true` | `on` / `off`. Any mode: Claude Code's own auto-compaction gets focus instructions |
 | `afterAutoCompact` | `true` | `on` / `off`. Auto mode: after Claude Code's own auto-compaction with no handoff since the last compaction, write one, then carry on |
+| `interactive` | `auto` | `auto` / `on` / `off`. Gates auto mode, notifications, the after-compaction prompt and the continue prompt. `auto`: interactive if Claude Code says so, or this is a Claude Code cloud session (`CLAUDE_CODE_REMOTE`), which Claude Code reports as not interactive. `on`: always interactive. `off`: Claude Code's own flag alone (the 0.3.0 behaviour) |
 | `handoffDir` | unset | a folder path, or `none` to clear it. Auto mode with no known handoff path and no handoff folder Claude can find: where a new doc goes (otherwise `./handoff/`) |
 
 ### Trigger modes
@@ -252,7 +253,7 @@ claude plugin test plugins/context-alert
 - Claude Code's hook API defines no reason when it refuses a dialog, so a refusal is told from a dismissal by the message text; unknown reasons count as a dismissal.
 - Session resume: the handoff path is recovered only at process start (see The handoff chain).
 - Two sessions at once share one settings file; a change made in one reaches the other at its next turn end.
-- Headless runs (`-p`) have no dialog, no notification, no continue prompt and no auto mode. The plugin stays silent (it still adds focus instructions to Claude Code's own auto-compaction).
+- Headless runs (`-p`, SDK) have no dialog, no notification, no continue prompt and no auto mode (unless `interactive on`). Cloud sessions are treated as interactive. The plugin stays silent (it still adds focus instructions to Claude Code's own auto-compaction).
 - Auto mode cancels on your typed message while the doc is being written. If Claude Code attributes the skill's own prompt to your typing, that would cancel the cycle at once; this has not been seen live yet.
 - The room check needs Claude Code's auto-compaction threshold. When auto-compaction is off, `reserve` has no effect.
 - **Upgrading from 0.2.x:** manual and dialog flows now also stop waiting when the room before Claude Code's auto-compaction is short. The default `reserve` scales with the window (15% of the threshold, at most 80k), so 200k windows still wait for agents in normal use. Set `reserve 0` for the old behaviour of never stopping early.
@@ -260,3 +261,4 @@ claude plugin test plugins/context-alert
 - Fill is unknown on a fresh or just-compacted session; the plugin skips until a response reports it.
 - Sessions older than 30 days are dropped from stored state.
 - No icon is included yet.
+- Cloud detection relies on the `CLAUDE_CODE_REMOTE` env var. If the debug log line `context-alert: interactive=...` shows `remote env unreadable` or `false` in a cloud session, run `/context-alert set interactive on`.

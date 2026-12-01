@@ -6,7 +6,38 @@ export const TRIGGERS: readonly Trigger[] = ['percent', 'tokens', 'either']
 export type Mode = 'auto' | 'ask' | 'off'
 export const MODES: readonly Mode[] = ['auto', 'ask', 'off']
 
+export type InteractiveSetting = 'auto' | 'on' | 'off'
+export const INTERACTIVE_SETTINGS: readonly InteractiveSetting[] = ['auto', 'on', 'off']
+
+/**
+ * Is this an interactive session? `on`: always. `off`: Claude Code's own flag alone. `auto`: that flag, or a Claude Code
+ * cloud session (which reports itself as not interactive although a person is there).
+ */
+export function effectiveInteractive(setting: InteractiveSetting, hostInteractive: boolean, remote: boolean): boolean {
+  if (setting === 'on') return true
+  if (setting === 'off') return hostInteractive
+  return hostInteractive || remote
+}
+
+/** `CLAUDE_CODE_REMOTE` as the cloud sets it: `true` (any case) or `1`. Anything else, or nothing, is not remote. */
+export function parseRemoteEnv(v: unknown): boolean {
+  if (typeof v !== 'string') return false
+  const t = v.trim().toLowerCase()
+  return t === 'true' || t === '1'
+}
+
+/** Reads the env through `read`; undefined when the env cannot be read at all. */
+export async function detectRemote(read: () => unknown): Promise<boolean | undefined> {
+  try {
+    return parseRemoteEnv(await read())
+  } catch {
+    return undefined
+  }
+}
+
 export type Config = {
+  /** `auto`: interactive if Claude Code says so or this is a cloud session. `on`: always. `off`: Claude Code's flag alone. */
+  interactive: InteractiveSetting
   /** `auto`: a crossing starts the handoff-compact flow, no dialog. `ask`: the dialog. `off`: no alerts. */
   mode: Mode
   trigger: Trigger
@@ -56,6 +87,7 @@ export const DEFAULTS: Config = {
   focusAutoCompact: true,
   afterAutoCompact: true,
   handoffDir: '',
+  interactive: 'auto',
 }
 
 /** Alerts are on in `ask` and `auto` mode. */
@@ -108,6 +140,7 @@ export function mergeConfig(stored: unknown): Config {
     // mode, else the 0.2 `enabled` flag: false reads as off, anything else as ask.
     if (s.mode === 'auto' || s.mode === 'ask' || s.mode === 'off') out.mode = s.mode
     else if (s.enabled === false) out.mode = 'off'
+    if (s.interactive === 'auto' || s.interactive === 'on' || s.interactive === 'off') out.interactive = s.interactive
     if (typeof s.handoffDir === 'string') out.handoffDir = s.handoffDir.trim()
     if (s.trigger === 'percent' || s.trigger === 'tokens' || s.trigger === 'either') out.trigger = s.trigger
     if (s.whenBusy === 'dialog' || s.whenBusy === 'suggest') out.whenBusy = s.whenBusy
@@ -156,6 +189,13 @@ export function parseSet(key: string, raw: string): SetResult {
     if (!/^\d+$/.test(value)) return { ok: false, error: `reserve takes a whole number of tokens (0 = no check), or auto, got "${value}"` }
     return { ok: true, key, value: Number(value) }
   }
+  if (key === 'interactive') {
+    const v = value.toLowerCase()
+    if (v === 'auto' || v === 'on' || v === 'off') return { ok: true, key, value: v }
+    if (v === 'true') return { ok: true, key, value: 'on' }
+    if (v === 'false') return { ok: true, key, value: 'off' }
+    return { ok: false, error: `interactive takes auto, on or off, got "${value}"` }
+  }
   if (key === 'handoffDir') {
     if (!value) return { ok: false, error: 'handoffDir takes a folder path, or none to clear it' }
     return { ok: true, key, value: value.toLowerCase() === 'none' ? '' : value }
@@ -168,7 +208,7 @@ export function parseSet(key: string, raw: string): SetResult {
     if (value === 'percent' || value === 'tokens' || value === 'either') return { ok: true, key, value }
     return { ok: false, error: `trigger takes percent, tokens or either, got "${value}"` }
   }
-  const keys = ['mode', 'enabled', ...BOOL_KEYS, ...NUM_KEYS, ...ZERO_KEYS, 'reserve', 'handoffDir', 'trigger', 'whenBusy'].join(', ')
+  const keys = ['mode', 'enabled', ...BOOL_KEYS, ...NUM_KEYS, ...ZERO_KEYS, 'reserve', 'interactive', 'handoffDir', 'trigger', 'whenBusy'].join(', ')
   return { ok: false, error: `unknown key "${key}". Keys: ${keys}` }
 }
 

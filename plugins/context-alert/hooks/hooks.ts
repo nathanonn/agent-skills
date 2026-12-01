@@ -1,5 +1,5 @@
 import type { EngineInterface, Register } from 'claude-code'
-import { autoPlan, getConfig, newRuntime, refreshConfig, resetConversation, tryAlert, type Runtime } from './alert'
+import { applyInteractive, autoPlan, getConfig, newRuntime, refreshConfig, resetConversation, tryAlert, type Runtime } from './alert'
 import { handleCommand } from './command'
 import {
   afterCompaction, cancelAutoFlow, endFlow, holdAuto, noteAfterAutoWrite, noteFlowWrite, onFlowCommand, onFlowPrompt, onFlowTurnEnd,
@@ -7,7 +7,7 @@ import {
 } from './flow'
 import { autoCompactFocus, autoMidTurnToast } from './flow-logic'
 import {
-  appendInstructions, belowFirst, crossed, extractHandoffPath, extractSkillHandoffPath, extractSlashHandoffPath, formatTokens,
+  appendInstructions, belowFirst, crossed, detectRemote, extractHandoffPath, extractSkillHandoffPath, extractSlashHandoffPath, formatTokens,
   handoffPathFromWrite, isEnabled, isHandoffSkill, isMarkdownWrite, nextThreshold, rearm, shouldToast, skillNameOf,
   type SessionState,
 } from './logic'
@@ -283,6 +283,7 @@ export const register: Register = (on) => {
           onConfig: (cfg) => {
             const prev = rt.config
             rt.config = cfg
+            applyInteractive(rt) // `set interactive …` applies at once
             let note: string | undefined
             if (cfg.mode !== 'auto') {
               // auto was switched off: its flow stops, and the reply says so (F15)
@@ -308,7 +309,18 @@ export const register: Register = (on) => {
 
   on('session.start', async ($, e, next) => {
     const r = await next(e)
-    rt.interactive = e.isInteractive
+    rt.hostInteractive = e.isInteractive
+    void (async () => {
+      // process.env is not there in the hooks module: ask the engine. A failed read leaves remote false.
+      const remote = await detectRemote(() => $.env.get('CLAUDE_CODE_REMOTE'))
+      rt.remote = remote === true
+      const cfg = await refreshConfig($, rt) // also applies the effective value
+      $.ui.log(
+        `context-alert: interactive=${rt.interactive} (host ${e.isInteractive}, remote env ${remote ?? 'unreadable'}, setting ${cfg.interactive})`,
+        { to: 'debug' },
+      )
+    })().catch(quiet)
+    applyInteractive(rt)
     void onSessionStart($, rt).catch(quiet)
     return r
   })
