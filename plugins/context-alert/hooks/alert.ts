@@ -3,9 +3,9 @@ import { compactNow, endFlow, runHandoff, startFlow, type Flow } from './flow'
 import { autoStartToast, type TurnOrigin } from './flow-logic'
 import {
   classifyAskError, CYCLE_NOTE, cycleAllowed, dialogOptions, effectiveInteractive, formatTokens, isBusyStatus, isEnabled, nextThreshold, questionText,
-  rearm, shouldFire, type Asked, type Config, type SessionState,
+  rearm, shouldFire, type Asked, type Config, type ConfigSources, type SessionState,
 } from './logic'
-import { loadConfig, recordAutoStart, recordTier, unrecordTier, updateSession } from './state'
+import { loadEffective, recordAutoStart, recordTier, unrecordTier, updateSession } from './state'
 
 /**
  * Per-load state of the hooks module (its "module variables"). One object, created by `register`,
@@ -28,6 +28,10 @@ export type Runtime = {
   backgroundTasks: number
   /** Config cache, refreshed on every measure and by /context-alert set and reset. */
   config?: Config
+  /** Where `config` came from (settings files found, keys they pin, problems); refreshed with it. */
+  sources?: ConfigSources
+  /** Problem sets already logged and toasted this session (D46): the same set is not repeated every turn end. */
+  problemsSeen: Set<string>
   /** The tier a suggest-mode toast and notification went out for, so a retry does not repeat them. */
   suggestAnnounced?: string
   /** Consecutive refused dialogs; after MAX_REFUSALS the tier is consumed so it cannot loop. */
@@ -101,7 +105,7 @@ export function resetConversation(rt: Runtime): void {
 }
 
 export const newRuntime = (): Runtime => ({
-  mainTurnRunning: false, pending: false, asking: false, interactive: true, hostInteractive: true, remote: false, backgroundTasks: 0, refusals: 0,
+  mainTurnRunning: false, problemsSeen: new Set(), pending: false, asking: false, interactive: true, hostInteractive: true, remote: false, backgroundTasks: 0, refusals: 0,
   compacting: false, notifyOnCompact: false, epoch: 0, handoffSinceCompact: false, loopCheck: false,
 })
 
@@ -112,9 +116,24 @@ export async function getConfig($: EngineInterface, rt: Runtime): Promise<Config
 }
 
 export async function refreshConfig($: EngineInterface, rt: Runtime): Promise<Config> {
-  rt.config = await loadConfig($)
+  const { config, sources } = await loadEffective($)
+  rt.config = config
+  rt.sources = sources
   applyInteractive(rt)
-  return rt.config
+  reportProblems($, rt, sources)
+  return config
+}
+
+/** D46: each distinct set of settings-file problems goes to the debug log and one toast, once per session. */
+function reportProblems($: EngineInterface, rt: Runtime, sources: ConfigSources): void {
+  if (sources.problems.length === 0) return
+  const key = sources.problems.join('\n')
+  if (rt.problemsSeen.has(key)) return
+  rt.problemsSeen.add(key)
+  try {
+    for (const p of sources.problems) $.ui.log(`context-alert: settings file: ${p}`, { to: 'debug' })
+    $.ui.toast(`context-alert: ${sources.problems.length === 1 ? 'a settings file problem' : `${sources.problems.length} settings file problems`}. ${sources.problems.join(' ')}`)
+  } catch { /* a toast must not break a hook */ }
 }
 
 /** Recompute the effective `rt.interactive` from the cached config and the two host facts. */

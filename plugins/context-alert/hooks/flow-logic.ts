@@ -99,7 +99,7 @@ export function autoHandoffPrompt(path: string | undefined, dir?: string): strin
   return (
     `Context is getting heavy, so write the handoff doc for this session now with ${SKILLS}. ` +
     'Do not ask me anything: pick the path yourself. Use this project\'s handoff folder and its naming pattern if it has one ' +
-    `(a "Latest handoff" line in CLAUDE.md names it), otherwise create ${dirWithSlash(dir)}YYYYMMDD_01_<short-slug>.md. ` +
+    `(a "Latest handoff" line in CLAUDE.md names it), otherwise create \`${dirWithSlash(dir)}YYYYMMDD_01_<short-slug>.md\`. ` +
     'If the existing doc rules leave it unclear, write a sequel. Say which file you wrote.'
   )
 }

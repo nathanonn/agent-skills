@@ -2,7 +2,7 @@
 
 A Claude Code mod that notices when your context window is getting heavy and offers to write a handoff doc before compaction, or, in auto mode, writes the handoff, compacts and carries on by itself.
 
-Version 0.3.1 · Works with: Claude Code plugin (marketplace install only)
+Version 0.4.0 · Works with: Claude Code plugin (marketplace install only)
 
 **Beta.** The core flow is verified live.
 
@@ -174,11 +174,13 @@ The manual command and the dialog keep asking for a path when none is known.
 /context-alert set <key> <value>    change a setting (takes effect at once)
 /context-alert pause                no alerts and no auto cycles for this session
 /context-alert resume               undo pause (and let go of an auto hold)
-/context-alert reset                restore all settings to defaults
+/context-alert reset                restore the settings saved by set to defaults (settings files still apply)
+/context-alert init                 write .claude/context-alert.json from the settings saved by set
+/context-alert init local           write .claude/context-alert.local.json instead (kept out of git; adds only what the project file does not)
 /context-alert reset session        clear this session's asked tiers, auto cycle count and auto hold so it can alert again (a pause stays)
 ```
 
-Anything else after `reset` prints the usage text and changes nothing.
+Anything else after `reset` or `init` prints the usage text and changes nothing.
 
 | Key | Default | Values |
 |---|---|---|
@@ -200,7 +202,7 @@ Anything else after `reset` prints the usage text and changes nothing.
 | `focusAutoCompact` | `true` | `on` / `off`. Any mode: Claude Code's own auto-compaction gets focus instructions |
 | `afterAutoCompact` | `true` | `on` / `off`. Auto mode: after Claude Code's own auto-compaction with no handoff since the last compaction, write one, then carry on |
 | `interactive` | `auto` | `auto` / `on` / `off`. Gates auto mode, notifications, the after-compaction prompt and the continue prompt. `auto`: interactive if Claude Code says so, or this is a Claude Code cloud session (`CLAUDE_CODE_REMOTE`), which Claude Code reports as not interactive. `on`: always interactive. `off`: Claude Code's own flag alone (the 0.3.0 behaviour) |
-| `handoffDir` | unset | a folder path, or `none` to clear it. Auto mode with no known handoff path and no handoff folder Claude can find: where a new doc goes (otherwise `./handoff/`) |
+| `handoffDir` | unset | a folder path, or `none` to clear it. Letters, digits and `. _ - / ~` only, no spaces, up to 200 characters. Anything else is refused (in a file the key is skipped). A saved value that breaks the rule reads as unset. It goes into the auto prompt in backticks. Auto mode with no known handoff path and no handoff folder Claude can find: where a new doc goes (otherwise `./handoff/`) |
 
 ### Trigger modes
 
@@ -214,7 +216,51 @@ The trigger decides which limit counts, for the first alert and for the later st
 
 **Upgrading from 0.1.0:** a saved config without a trigger reads as `percent`, so the token limit no longer counts. Run `/context-alert set trigger either` to keep the old "whichever first" behaviour with the 300k cap.
 
-Every true/false setting also accepts `on` / `off`. Settings are kept across sessions. A bad key or value is refused with a message.
+Every true/false setting also accepts `on` / `off`. Settings saved with `set` are kept across sessions on this machine (a fresh cloud container has none). Settings files in the project override them (see Settings file below). A bad key or value is refused with a message.
+
+## Settings file
+
+Settings can also come from a file in the project's `.claude/` folder. They apply without running `/context-alert set`.
+
+| File | Use |
+|---|---|
+| `.claude/context-alert.json` | The project file. Commit it. This is what a Claude Code cloud session sees: the settings saved by `set` live in your user-level store, and a fresh cloud container has none |
+| `.claude/context-alert.local.json` | The local file. Per machine, so keep it out of git. Add it to `.gitignore` (`init local` does this for you in a git repo) |
+
+Both files sit under the session's project root. There is no user-level file and no search in parent folders. A missing file is normal and silent.
+
+The format is a plain JSON object. The keys are the keys in the settings table above, including the `enabled` alias. Values can be strings, numbers or true/false. Each value is checked the same way `/context-alert set` checks it.
+
+```json
+{
+  "mode": "auto",
+  "percent": 35,
+  "maxWait": 10,
+  "notify": false,
+  "handoffDir": "handoff"
+}
+```
+
+**Precedence**, lowest to highest: the defaults, the settings saved by `/context-alert set`, the project file, the local file. A file wins over `set`, key by key.
+
+- `/context-alert set` on a key a file sets is still saved, and the reply warns that the file overrides it and names the file.
+- `/context-alert reset` resets the saved settings only. The files still apply, and the reply says so when one is loaded.
+
+**Trigger.** Each file is read on its own. An explicit `trigger` in the file wins. Without one, a file with only `percent` sets the trigger to `percent`, only `tokens` sets it to `tokens`, and both set it to `either`. A file with neither leaves the trigger from the layer below.
+
+**Bad files.** Invalid JSON, or a top level that is not an object: the whole file is ignored. An unknown key or a bad value: that key is skipped and the other keys apply. Each problem goes to the debug log, and one toast lists the problems. The same set of problems is toasted once per session, not at every turn end. A bad file never blocks a hook.
+
+**When it is read.** At session start, so a cloud session uses the file as soon as it boots, and again at each measure and main turn end, so an edit applies from the next turn. A handoff flow keeps using the settings from the last of those reads, so a file saved halfway through a flow does not change it. The session-start debug line names the files loaded and the keys they set.
+
+**Status.** `/context-alert status` lists the files found with their keys (or marks one as ignored), lists any problems, and marks each setting a file sets, for example `mode auto (project file)` or `(local file)`.
+
+**`/context-alert init`** writes `.claude/context-alert.json` from the settings you saved with `set`. It writes only the keys that differ from the defaults, or `{}` if none do. It does not copy values from either file. `/context-alert init local` writes `.claude/context-alert.local.json` instead, with the saved settings that differ from the defaults plus the project file, so it does not pin the team's values. The keys it writes stop following `set`: the file now wins. Both refuse to overwrite an existing file: the reply says so and the file is untouched.
+
+On `init local` only, in a git repo, the path of the local file is added to the `.gitignore` at the repo root, which is created if missing. In a subfolder of a repo the line is the path from the repo root, for example `packages/web/.claude/context-alert.local.json`. The repo is found from the session; if that gives nothing, a `.git` entry in the project root counts. Nothing is added if a line already names that exact path (a pattern such as `.claude/` is not matched, so the line may be added anyway). The reply says when the line was added, or that the update failed. Nothing else edits `.gitignore`.
+
+**Both `mode` and `enabled` in one file.** `mode` wins, whatever the key order, and a problem notes that `enabled` was ignored.
+
+**Worktrees and `/cd`.** The files are read from the session's current project root. If the root changes (a worktree move, or `/cd`), the next read uses the new folder. A new worktree has no copy of a git-ignored local file, so its settings can change without any message. A project file that was never committed is missing there too.
 
 ## Install
 
@@ -252,7 +298,7 @@ claude plugin test plugins/context-alert
 - An agent that finishes during the `/handoff-compact` wait is noticed only at the next main turn end, not the moment it finishes.
 - Claude Code's hook API defines no reason when it refuses a dialog, so a refusal is told from a dismissal by the message text; unknown reasons count as a dismissal.
 - Session resume: the handoff path is recovered only at process start (see The handoff chain).
-- Two sessions at once share one settings file; a change made in one reaches the other at its next turn end.
+- Two sessions at once share one stored-settings file (what `set` writes); a change made in one reaches the other at its next turn end. Settings files in the project are read by every session in that project.
 - Headless runs (`-p`, SDK) have no dialog, no notification, no continue prompt and no auto mode (unless `interactive on`). Cloud sessions are treated as interactive. The plugin stays silent (it still adds focus instructions to Claude Code's own auto-compaction).
 - Auto mode cancels on your typed message while the doc is being written. If Claude Code attributes the skill's own prompt to your typing, that would cancel the cycle at once; this has not been seen live yet.
 - The room check needs Claude Code's auto-compaction threshold. When auto-compaction is off, `reserve` has no effect.

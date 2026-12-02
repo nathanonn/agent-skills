@@ -14,7 +14,7 @@ import {
   belowFirst, COMPACT_AFTER_MAX_TURNS, CYCLE_NOTE, cycleAllowed, effectiveReserve, fmtNext, formatTokens, handoffPathFromWrite,
   nextThreshold, resetTiers, roomLeft, waitDecision, type Config,
 } from './logic'
-import { loadConfig, loadSession, recordAutoStart, rememberHandoffPath, setAutoHeld, updateSession } from './state'
+import { loadConfig, loadSession, recordAutoStart, rememberHandoffPath, sessionWritesSettled, setAutoHeld, updateSession } from './state'
 
 /** This plugin's name, as a prompt.submit origin names it. */
 export const PLUGIN_NAME = 'context-alert'
@@ -60,6 +60,14 @@ export function endFlow(rt: Runtime, f: Flow | undefined = rt.flow): void {
   }
   f.timerDue = undefined
   if (rt.flow === f) rt.flow = undefined
+}
+
+/**
+ * m1: the settings a flow step reads. The snapshot the hooks refresh at each measure and turn end (`rt.config`), so one
+ * flow never sees a half-written settings file; a fresh load only before the first refresh.
+ */
+async function flowConfig($: EngineInterface, rt: Runtime): Promise<Config> {
+  return rt.config ?? (await loadConfig($))
 }
 
 function log($: EngineInterface, text: string): void {
@@ -274,7 +282,7 @@ export async function recheckWait($: EngineInterface, rt: Runtime): Promise<void
 async function waitOrGo($: EngineInterface, rt: Runtime, f: Flow, ids: string[], known: boolean): Promise<void> {
   f.waited = true
   if (known) f.busy = ids
-  const cfg = await loadConfig($)
+  const cfg = await flowConfig($, rt)
   const nowMs = await $.clock.now()
   if (f.waitStart === undefined) f.waitStart = nowMs
   const maxWaitMs = cfg.maxWait * 60_000
@@ -441,13 +449,13 @@ export function onFlowPrompt(
   if (e.origin.kind !== 'composer' && e.origin.kind !== 'bridge') return
   if (e.command !== undefined) return // a slash command (the engine sets `command`) never cancels; "/etc is odd" does
   endFlow(rt, f)
-  if (f.source === 'auto') void autoCancelledNotice($, f.phase === 'writing').catch(() => undefined)
+  if (f.source === 'auto') void autoCancelledNotice($, rt, f.phase === 'writing').catch(() => undefined)
   else $.ui.toast(CANCELLED_TOAST)
 }
 
 /** `Auto handoff-compact cancelled; the next alert is at …`: the tier stays used. */
-async function autoCancelledNotice($: EngineInterface, writing: boolean): Promise<void> {
-  const cfg = await loadConfig($)
+async function autoCancelledNotice($: EngineInterface, rt: Runtime, writing: boolean): Promise<void> {
+  const cfg = await flowConfig($, rt)
   const state = await loadSession($, await $.session.id())
   $.ui.toast(autoCancelledToast(fmtNext(cfg, nextThreshold(state, cfg)), writing))
 }
@@ -489,13 +497,13 @@ export async function afterCompaction(
   try { await updateSession($, await $.session.id(), resetTiers) } catch { /* the notification still goes */ }
   if (waited && rt.interactive) {
     try {
-      if ((await loadConfig($)).notify) await $.ui.notify(WAITED_NOTIFICATION, { title: WAITED_NOTIFICATION_TITLE })
+      if ((await flowConfig($, rt)).notify) await $.ui.notify(WAITED_NOTIFICATION, { title: WAITED_NOTIFICATION_TITLE })
     } catch { /* the nudge still goes */ }
   }
   if (autoLanded && nudge?.auto) {
     if (rt.interactive) {
       try {
-        if ((await loadConfig($)).notify) {
+        if ((await flowConfig($, rt)).notify) {
           await $.ui.notify(autoDoneNotification(nudge.path, nudge.auto.left), { title: AUTO_DONE_TITLE })
         }
       } catch { /* the loop check and nudge still go */ }
@@ -540,7 +548,7 @@ async function sizeAfter($: EngineInterface, tokensAfter: number | undefined): P
  */
 async function loopBreaker($: EngineInterface, rt: Runtime, tokensAfter?: number): Promise<void> {
   try {
-    const cfg = await loadConfig($)
+    const cfg = await flowConfig($, rt)
     const tokens = await sizeAfter($, tokensAfter)
     const window = await windowSize($)
     if (tokens === undefined || !window) {
@@ -580,7 +588,7 @@ async function afterAutoCompaction(
   $: EngineInterface, rt: Runtime, hadHandoff: boolean, epoch: number, endedAuto: boolean,
 ): Promise<void> {
   try {
-    const cfg = await loadConfig($)
+    const cfg = await flowConfig($, rt)
     if (cfg.mode !== 'auto') return
     if (!cfg.afterAutoCompact) return log($, 'no after-compaction prompt: afterAutoCompact is off')
     if (!rt.interactive) return log($, 'no after-compaction prompt: not an interactive session')
@@ -624,7 +632,8 @@ export async function sendAfterAuto(
     if (ended && (ended.isAborted || ended.reason !== 'answer')) { log($, 'after-compaction prompt dropped: the turn did not finish'); return false }
     if (a.epoch !== rt.epoch) { log($, 'after-compaction prompt dropped: the conversation moved on'); return false }
     if (rt.flow || rt.mainTurnRunning) { log($, 'after-compaction prompt dropped: busy'); return false }
-    const cfg = await loadConfig($)
+    const cfg = await flowConfig($, rt)
+    await sessionWritesSettled() // a handoff path written this turn is saved by a detached update
     const state = await loadSession($, await $.session.id())
     if (cfg.mode !== 'auto' || !cfg.afterAutoCompact || !rt.interactive || state.paused) {
       log($, 'after-compaction prompt dropped: auto is off, paused or not interactive')
@@ -675,7 +684,7 @@ export function noteAfterAutoWrite($: EngineInterface, rt: Runtime, tool: unknow
 async function nudgeToContinue($: EngineInterface, rt: Runtime, path: string | undefined, epoch: number): Promise<void> {
   try {
     if (!rt.interactive) return log($, 'no continue nudge: not an interactive session')
-    if (!(await loadConfig($)).continue) return log($, 'no continue nudge: continue is off')
+    if (!(await flowConfig($, rt)).continue) return log($, 'no continue nudge: continue is off')
     let busy: string[]
     try {
       busy = busyAgentIds(await $.agent.list())
@@ -704,7 +713,7 @@ export async function runtimeStatus($: EngineInterface, rt: Runtime): Promise<{ 
       const agents = (await liveAgents($, f).catch(() => undefined)) ?? f.busy
       const bits: string[] = []
       try {
-        const cfg = await loadConfig($)
+        const cfg = await flowConfig($, rt)
         if (f.source === 'auto' && cfg.maxWait > 0 && f.waitStart !== undefined) {
           const left = Math.max(0, cfg.maxWait * 60_000 - ((await $.clock.now()) - f.waitStart))
           bits.push(`maxWait left ${Math.ceil(left / 60_000)} min`)
