@@ -122,6 +122,10 @@ const ZERO_KEYS = ['maxWait', 'maxCycles'] as const
 /** Whole numbers only. */
 const INT_KEYS = ['tokens', 'stepTokens', 'maxCycles'] as const
 
+/** D52: a handoff folder is one line of path characters only (no spaces), at most 200 long. */
+export const HANDOFF_DIR_RE = /^[A-Za-z0-9._\-/~]{1,200}$/
+export const validHandoffDir = (v: string): boolean => HANDOFF_DIR_RE.test(v)
+
 export function mergeConfig(stored: unknown): Config {
   const out: Config = { ...DEFAULTS }
   if (stored && typeof stored === 'object') {
@@ -141,7 +145,8 @@ export function mergeConfig(stored: unknown): Config {
     if (s.mode === 'auto' || s.mode === 'ask' || s.mode === 'off') out.mode = s.mode
     else if (s.enabled === false) out.mode = 'off'
     if (s.interactive === 'auto' || s.interactive === 'on' || s.interactive === 'off') out.interactive = s.interactive
-    if (typeof s.handoffDir === 'string') out.handoffDir = s.handoffDir.trim()
+    // D52: a stored value that fails the path rule (saved by an older version) reads as unset.
+    if (typeof s.handoffDir === 'string' && validHandoffDir(s.handoffDir.trim())) out.handoffDir = s.handoffDir.trim()
     if (s.trigger === 'percent' || s.trigger === 'tokens' || s.trigger === 'either') out.trigger = s.trigger
     if (s.whenBusy === 'dialog' || s.whenBusy === 'suggest') out.whenBusy = s.whenBusy
   }
@@ -197,8 +202,11 @@ export function parseSet(key: string, raw: string): SetResult {
     return { ok: false, error: `interactive takes auto, on or off, got "${value}"` }
   }
   if (key === 'handoffDir') {
-    if (!value) return { ok: false, error: 'handoffDir takes a folder path, or none to clear it' }
-    return { ok: true, key, value: value.toLowerCase() === 'none' ? '' : value }
+    if (value.toLowerCase() === 'none') return { ok: true, key, value: '' }
+    if (!validHandoffDir(value)) {
+      return { ok: false, error: 'handoffDir takes a folder path (letters, digits and . _ - / ~ only, no spaces, up to 200 characters), or none to clear it' }
+    }
+    return { ok: true, key, value }
   }
   if (key === 'whenBusy') {
     if (value === 'dialog' || value === 'suggest') return { ok: true, key, value }
@@ -210,6 +218,186 @@ export function parseSet(key: string, raw: string): SetResult {
   }
   const keys = ['mode', 'enabled', ...BOOL_KEYS, ...NUM_KEYS, ...ZERO_KEYS, 'reserve', 'interactive', 'handoffDir', 'trigger', 'whenBusy'].join(', ')
   return { ok: false, error: `unknown key "${key}". Keys: ${keys}` }
+}
+
+// ---- Settings files (0.4.0, D42-D48) ------------------------------------------------------------------------------
+
+export type ConfigLayer = 'project' | 'local'
+/** Where each settings file lives, relative to the project root, lowest precedence first. */
+export const CONFIG_FILES: readonly { layer: ConfigLayer; rel: string }[] = [
+  { layer: 'project', rel: '.claude/context-alert.json' },
+  { layer: 'local', rel: '.claude/context-alert.local.json' },
+]
+
+/** One settings file that was found: its layer, absolute path and text. */
+export type FileInput = { layer: ConfigLayer; path: string; text: string; /** The file exists but could not be read (m4): why. */ error?: string }
+
+/** A settings file that was found and what it did. `keys` are the settings it set, `trigger` included when inferred (D45). */
+export type LayerSource = {
+  layer: ConfigLayer; path: string; keys: (keyof Config)[]
+  ignored?: boolean
+  /** Why the whole file was ignored (status prints it). */
+  reason?: string
+  /** `trigger` is in `keys` because it was inferred from percent/tokens (D45), not written in the file. */
+  triggerInferred?: boolean
+}
+
+/**
+ * Where the effective settings came from (D48 reads this for status and `set`).
+ * `files`: every file found, in precedence order (also an ignored one, with `ignored`).
+ * `pinned`: for each setting a file sets, the highest layer that sets it.
+ * `problems`: one line per ignored file or skipped key, each starting with the file's relative name.
+ */
+export type ConfigSources = {
+  files: LayerSource[]
+  pinned: Partial<Record<keyof Config, ConfigLayer>>
+  problems: string[]
+}
+
+export const noSources = (): ConfigSources => ({ files: [], pinned: {}, problems: [] })
+
+/**
+ * Lay one settings file over `base`. Values go through `parseSet` as their `set` text (D43), so validation is the
+ * command's. An unreadable file (bad JSON, not an object) changes nothing; a bad key is skipped (D46).
+ */
+export function applyFileLayer(base: Config, input: FileInput): { config: Config; source: LayerSource; problems: string[] } {
+  const rel = CONFIG_FILES.find((f) => f.layer === input.layer)!.rel
+  const source: LayerSource = { layer: input.layer, path: input.path, keys: [] }
+  const ignore = (why: string) => ({ config: base, source: { ...source, ignored: true, reason: why }, problems: [`${rel}: ignored, ${why}`] })
+  if (input.error !== undefined) return ignore(`could not be read (${input.error})`)
+  let data: unknown
+  try {
+    data = JSON.parse(input.text)
+  } catch (err) {
+    return ignore(`not valid JSON (${err instanceof Error ? err.message : String(err)})`)
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return ignore('the top level must be a JSON object')
+  const config: Config = { ...base }
+  const problems: string[] = []
+  const keys = new Set<keyof Config>()
+  const entries = Object.entries(data as Record<string, unknown>)
+  const hasMode = entries.some(([k]) => k === 'mode')
+  for (const [key, v0] of entries) {
+    // m5: `mode` wins over the old `enabled` name whatever the key order.
+    if (key === 'enabled' && hasMode) { problems.push(`${rel}: enabled ignored, mode is set too`); continue }
+    // n6: an empty string (or null) for handoffDir means unset.
+    const v = key === 'handoffDir' && (v0 === null || v0 === '') ? 'none' : v0
+    if (typeof v !== 'string' && typeof v !== 'number' && typeof v !== 'boolean') {
+      problems.push(`${rel}: ${key} skipped, the value must be a string, number or true/false`)
+      continue
+    }
+    const r = parseSet(key, typeof v === 'number' ? plainNumber(v) : String(v))
+    if (!r.ok) {
+      // n4: a short problem for an unknown key (the toast); the full key list stays in `status`/the command.
+      problems.push(r.error.startsWith('unknown key') ? `${rel}: unknown key "${key}" skipped` : `${rel}: ${key} skipped, ${r.error}`)
+      continue
+    }
+    ;(config as Record<string, unknown>)[r.key] = r.value
+    keys.add(r.key)
+  }
+  // D45: an explicit trigger wins; otherwise percent and/or tokens in this file decide; otherwise the layer below stays.
+  let triggerInferred = false
+  if (!keys.has('trigger')) {
+    const p = keys.has('percent')
+    const t = keys.has('tokens')
+    if (p || t) { config.trigger = p && t ? 'either' : p ? 'percent' : 'tokens'; keys.add('trigger'); triggerInferred = true }
+  }
+  return { config, source: { ...source, keys: [...keys], ...(triggerInferred ? { triggerInferred } : {}) }, problems }
+}
+
+/** A number as plain decimal text (no exponent), which `parseSet` reads back. */
+export function plainNumber(n: number): string {
+  const t = String(n)
+  return /e/i.test(t) ? n.toFixed(20).replace(/0+$/, '').replace(/\.$/, '') : t
+}
+
+/** The keys a file set, for display: an inferred trigger is marked. */
+export const sourceKeyNames = (f: LayerSource): string[] => f.keys.map((k) => (k === 'trigger' && f.triggerInferred ? 'trigger (inferred)' : k))
+
+/** defaults → stored settings → project file → local file, per key (D44). `files` come in precedence order. */
+export function layerConfig(stored: unknown, files: readonly FileInput[]): { config: Config; sources: ConfigSources } {
+  let config = mergeConfig(stored)
+  const sources = noSources()
+  for (const f of files) {
+    const r = applyFileLayer(config, f)
+    config = r.config
+    sources.files.push(r.source)
+    sources.problems.push(...r.problems)
+    for (const k of r.source.keys) sources.pinned[k] = f.layer
+  }
+  return { config, sources }
+}
+
+/** The relative name of a layer's file, for messages. */
+export const configFileName = (layer: ConfigLayer): string => CONFIG_FILES.find((f) => f.layer === layer)!.rel
+
+/** The `session.start` debug line: files loaded and the keys each set. */
+export function filesDebugLine(sources: ConfigSources): string {
+  const loaded = sources.files.filter((f) => !f.ignored)
+  const parts = loaded.map((f) => `${configFileName(f.layer)} (${f.keys.length ? sourceKeyNames(f).join(', ') : 'no keys'})`)
+  const bad = sources.files.filter((f) => f.ignored).length
+  return `context-alert: settings files: ${parts.length ? parts.join('; ') : 'none'}${bad ? `; ${bad} ignored` : ''}`
+}
+
+/** `(project file)` / `(local file)`, for status marks. */
+export const layerLabel = (layer: ConfigLayer): string => `${layer} file`
+
+/** D44: the extra line `set <key>` adds when a settings file pins the key (or, for percent/tokens, the trigger). */
+export function setOverrideNote(key: keyof Config, sources: ConfigSources, effective: Config): string {
+  const keys: (keyof Config)[] = [key]
+  if ((key === 'percent' || key === 'tokens') && sources.pinned.trigger) keys.push('trigger')
+  const lines: string[] = []
+  for (const k of keys) {
+    const layer = sources.pinned[k]
+    if (!layer) continue
+    const inferred = k === 'trigger' && sources.files.some((f) => f.layer === layer && f.triggerInferred)
+    const shown = k === 'handoffDir' && !effective[k] ? 'none' : String(effective[k])
+    lines.push(`Saved, but ${configFileName(layer)} sets ${k}${inferred ? ' (inferred from percent/tokens)' : ''}, so it overrides this: ${k} is ${shown} while the file says so.`)
+  }
+  return lines.join('\n')
+}
+
+/** D44: the line `reset` adds when settings files are loaded. */
+export function resetFilesNote(sources: ConfigSources): string {
+  const loaded = sources.files.filter((f) => !f.ignored)
+  if (loaded.length === 0) return ''
+  return `The settings files still apply: ${loaded.map((f) => configFileName(f.layer)).join(', ')}. Edit or delete them to change those settings.`
+}
+
+/** D48: the `Settings files` block of `status`: each file with its keys (or ignored), then any problems. Empty when nothing was found. */
+export function filesStatusLines(sources: ConfigSources): string[] {
+  if (sources.files.length === 0) return []
+  return [
+    'Settings files:',
+    ...sources.files.map((f) => `  ${configFileName(f.layer)}: ${f.ignored ? `ignored (${f.reason ?? 'invalid'})` : f.keys.length ? sourceKeyNames(f).join(', ') : 'no keys'}`),
+    ...(sources.problems.length ? ['Settings file problems:', ...sources.problems.map((p) => `  ${p}`)] : []),
+  ]
+}
+
+/**
+ * D53: the settings an `init` file holds: the keys of `cfg` (the stored settings) that differ from `base` (the defaults,
+ * or defaults plus the project file), each written so the loader reads it back.
+ */
+export function initObject(cfg: Config, base: Config = DEFAULTS): Record<string, string | number | boolean> {
+  const out: Record<string, string | number | boolean> = {}
+  for (const k of Object.keys(DEFAULTS) as (keyof Config)[]) {
+    if (cfg[k] === base[k]) continue
+    // An empty handoffDir is "unset", which the loader reads as the text `none`.
+    out[k] = k === 'handoffDir' && cfg[k] === '' ? 'none' : cfg[k]
+  }
+  // The loader infers trigger from percent/tokens when the file has no trigger, so write it whenever either is written.
+  if (('percent' in out || 'tokens' in out) && !('trigger' in out)) out.trigger = cfg.trigger
+  return out
+}
+
+export const initText = (cfg: Config, base: Config = DEFAULTS): string => JSON.stringify(initObject(cfg, base), null, 2) + '\n'
+
+/** D50: the `.gitignore` text with `entry` added, or undefined when a line already names that exact path. */
+export function withLocalIgnored(existing: string | undefined, entry: string = CONFIG_FILES.find((f) => f.layer === 'local')!.rel): string | undefined {
+  const text = existing ?? ''
+  if (text.split(/\r?\n/).some((l) => l.trim() === entry || l.trim() === `/${entry}`)) return undefined
+  const eol = text.includes('\r\n') ? '\r\n' : '\n'
+  return `${text}${text === '' || text.endsWith('\n') ? '' : eol}${entry}${eol}`
 }
 
 /** The fill at which the next alert fires. */
@@ -487,7 +675,7 @@ export function fmtNext(c: Config, t: { pct: number; tokens: number }): string {
 
 /** The auto folder with a trailing slash. */
 export function dirWithSlash(dir: string | undefined): string {
-  const d = dir && dir.trim() ? dir.trim() : './handoff/'
+  const d = dir && validHandoffDir(dir.trim()) ? dir.trim() : './handoff/'
   return d.endsWith('/') ? d : `${d}/`
 }
 

@@ -8,7 +8,7 @@ import {
 import { autoCompactFocus, autoMidTurnToast } from './flow-logic'
 import {
   appendInstructions, belowFirst, crossed, detectRemote, extractHandoffPath, extractSkillHandoffPath, extractSlashHandoffPath, formatTokens,
-  handoffPathFromWrite, isEnabled, isHandoffSkill, isMarkdownWrite, nextThreshold, rearm, shouldToast, skillNameOf,
+  filesDebugLine, handoffPathFromWrite, isEnabled, isHandoffSkill, isMarkdownWrite, nextThreshold, noSources, rearm, shouldToast, skillNameOf,
   type SessionState,
 } from './logic'
 import { loadSession, pruneSessions, rememberHandoffPath, updateSession } from './state'
@@ -81,7 +81,7 @@ async function onSessionStart($: EngineInterface, rt: Runtime): Promise<void> {
     await $.command.register({
       name: 'context-alert',
       description: 'Show or set the context-window handoff alert',
-      argumentHint: '[status | show | set <key> <value> | pause | resume | reset [session]]',
+      argumentHint: '[status | show | set <key> <value> | pause | resume | reset [session] | init [local]]',
     })
   } catch (err) {
     $.ui.log(`context-alert: could not register /context-alert: ${String(err)}`)
@@ -319,6 +319,7 @@ export const register: Register = (on) => {
         `context-alert: interactive=${rt.interactive} (host ${e.isInteractive}, remote env ${remote ?? 'unreadable'}, setting ${cfg.interactive})`,
         { to: 'debug' },
       )
+      $.ui.log(filesDebugLine(rt.sources ?? noSources()), { to: 'debug' })
     })().catch(quiet)
     applyInteractive(rt)
     void onSessionStart($, rt).catch(quiet)

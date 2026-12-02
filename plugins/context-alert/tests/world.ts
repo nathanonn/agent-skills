@@ -47,6 +47,17 @@ export type World = {
   registered: string[]
   clock: ReturnType<typeof mock.clock>
   store: Map<string, unknown>
+  /** Files the fake $.fs serves, by absolute path; tests may add, change or remove entries between events. */
+  files: Map<string, string>
+  /** What $.session.root() answers. */
+  root: string
+  /** What $.session.repo() answers (null: not in a repository). */
+  repo: { root: string } | null
+  /** Paths that exist but whose read is refused. */
+  unreadable: Set<string>
+  /** Writes to a path ending in .gitignore are refused while true. */
+  gitignoreWriteFails: boolean
+  /** What $.env.get('CLAUDE_CODE_REMOTE') etc. are left to mock.env. */
 }
 
 export type Opts = {
@@ -59,6 +70,8 @@ export type Opts = {
   /** The room before Claude Code's own auto-compact: its threshold in tokens (default: auto-compact off). */
   autoCompactThreshold?: number
   store?: Record<string, unknown>
+  /** Files by absolute path (the settings files live at /proj/.claude/context-alert[.local].json). */
+  files?: Record<string, string>
   /** Command names whose $.command.run the world refuses. */
   refuse?: string[]
   /** The dialog is dismissed (the call rejects), as in -p runs. */
@@ -79,7 +92,7 @@ export type Opts = {
 export function world($: Dollar, on: On, o: Opts = {}): World {
   const w: World = {
     asks: [], toasts: [], suggests: [], notifies: [], suggestShown: true, submits: [], runs: [], logs: [], compacts: 0,
-    registered: [], store: new Map(), clock: undefined as never, compactInstructions: [],
+    registered: [], store: new Map(), files: new Map(Object.entries(o.files ?? {})), root: '/proj', repo: null, unreadable: new Set(), gitignoreWriteFails: false, clock: undefined as never, compactInstructions: [],
     agents: (o.agents ?? []).map((a) => ({ ...a })), agentListFails: false, order: [], listDelayMs: 0,
     compactVeto: o.compactRejects === true, usage: { ...(o.usage ?? {}) }, autoCompactThreshold: o.autoCompactThreshold,
     breakdownTotal: undefined, tokensAfter: undefined, breakdownFails: false, breakdownCalls: 0, compactTriggers: [],
@@ -89,6 +102,17 @@ export function world($: Dollar, on: On, o: Opts = {}): World {
   on('store.set', (_, e) => { w.store.set(e.key, JSON.parse(JSON.stringify(e.value))); return { value: undefined } })
   on('store.delete', (_, e) => { w.store.delete(e.key); return { value: undefined } })
   on('store.keys', () => ({ value: [...w.store.keys()] }))
+  on('session.root', () => ({ value: w.root }))
+  on('session.repo', () => ({ value: w.repo ? { remote: null, internal: false, name: null, ...w.repo } : null }) as never)
+  on('fs.exists', (_, e) => ({ value: w.files.has((e as { path: string }).path) || w.unreadable.has((e as { path: string }).path) }))
+  on('fs.write', (_, e) => {
+    if (w.gitignoreWriteFails && (e as { path: string }).path.endsWith('.gitignore')) return { deny: 'EROFS' } as never
+    w.files.set((e as { path: string }).path, (e as { text: string }).text); return { value: undefined } })
+  on('fs.read', (_, e) => {
+    if (w.unreadable.has((e as { path: string }).path)) return { deny: 'EACCES: permission denied' } as never
+    const t = w.files.get((e as { path: string }).path)
+    return t === undefined ? ({ deny: 'ENOENT' } as never) : { value: t }
+  })
   w.clock = mock.clock(on, { now: NOW })
   on('session.id', () => ({ value: 'S1' }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))

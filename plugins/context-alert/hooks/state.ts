@@ -1,11 +1,51 @@
 import type { EngineInterface } from 'claude-code'
-import { emptyState, mergeConfig, staleSessionKeys, withAutoStart, type Asked, type Config, type SessionState } from './logic'
+import {
+  CONFIG_FILES, emptyState, layerConfig, mergeConfig, staleSessionKeys, withAutoStart, type Asked, type Config, type ConfigSources, type FileInput,
+  type SessionState,
+} from './logic'
 
 export const CONFIG_KEY = 'config'
 export const sessionKey = (sid: string) => `session:${sid}`
 
-export async function loadConfig($: EngineInterface): Promise<Config> {
+/** The settings saved by `/context-alert set`, over the defaults. Files are not in it: this is what `set` and `reset` write. */
+export async function loadStoreConfig($: EngineInterface): Promise<Config> {
   return mergeConfig(await $.store.get(CONFIG_KEY))
+}
+
+/** The settings files that exist, project first. A missing file or no project root is silent; an existing file that cannot be read is reported (m4). */
+export async function readConfigFiles($: EngineInterface): Promise<FileInput[]> {
+  let root: string
+  try {
+    root = await $.session.root()
+  } catch {
+    return []
+  }
+  root = typeof root === 'string' ? root.replace(/\/+$/, '') : ''
+  if (!root) return [] // also "/": init refuses it, so the files are not read there either
+  const out: FileInput[] = []
+  for (const f of CONFIG_FILES) {
+    const path = `${root}/${f.rel}`
+    try {
+      const text = await $.fs.read(path)
+      if (typeof text === 'string') out.push({ layer: f.layer, path, text })
+      else out.push({ layer: f.layer, path, text: '', error: 'not text' })
+    } catch (err) {
+      let exists = false
+      try { exists = await $.fs.exists(path) } catch { /* treat as missing */ }
+      if (exists) out.push({ layer: f.layer, path, text: '', error: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  return out
+}
+
+/** The effective settings (defaults → store → project file → local file) and where they came from. Never throws on a bad file. */
+export async function loadEffective($: EngineInterface): Promise<{ config: Config; sources: ConfigSources }> {
+  return layerConfig(await $.store.get(CONFIG_KEY), await readConfigFiles($))
+}
+
+/** What the rest of the mod reads: the effective settings. */
+export async function loadConfig($: EngineInterface): Promise<Config> {
+  return (await loadEffective($)).config
 }
 
 export async function loadSession($: EngineInterface, sid: string): Promise<SessionState> {
@@ -16,6 +56,9 @@ export async function loadSession($: EngineInterface, sid: string): Promise<Sess
 // Read-modify-write of one session entry, one at a time inside this process, so
 // detached work (path observers, toasts, alerts) cannot overwrite each other.
 let tail: Promise<unknown> = Promise.resolve()
+
+/** Resolves once the session writes queued so far have landed. */
+export const sessionWritesSettled = (): Promise<void> => tail.then(() => undefined, () => undefined)
 
 /** `fn` returns the same object to leave the entry alone, or a new one to save. */
 export function updateSession(

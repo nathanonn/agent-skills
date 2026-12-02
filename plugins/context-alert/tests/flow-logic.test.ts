@@ -141,10 +141,10 @@ describe('autopilot (0.3.0) text', () => {
     const t = autoHandoffPrompt(undefined)
     expect(t).toContain('Do not ask me anything: pick the path yourself.')
     expect(t).toContain('a "Latest handoff" line in CLAUDE.md')
-    expect(t).toContain('create ./handoff/YYYYMMDD_01_<short-slug>.md')
+    expect(t).toContain('create `./handoff/YYYYMMDD_01_<short-slug>.md`')
     expect(t).toContain('write a sequel')
     expect(t).toContain('Say which file you wrote.')
-    expect(autoHandoffPrompt(undefined, '/x/y')).toContain('create /x/y/YYYYMMDD_01_')
+    expect(autoHandoffPrompt(undefined, '/x/y')).toContain('create `/x/y/YYYYMMDD_01_')
   })
   test('afterAutoHandoffPrompt adds the continue instruction', () => {
     expect(afterAutoHandoffPrompt('/p/h.md')).toContain('Then continue the work in progress.')

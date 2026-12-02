@@ -1,16 +1,18 @@
 import type { EngineInterface } from 'claude-code'
 import {
-  DEFAULTS, fmtNext, formatTokens, nextThreshold, parseSet, rearm, startsInWindow, triggerNote, type Config, type SessionState,
+  configFileName, DEFAULTS, filesStatusLines, initText, layerLabel, noSources, resetFilesNote, setOverrideNote, withLocalIgnored,
+  fmtNext, formatTokens, layerConfig, nextThreshold, parseSet, rearm, startsInWindow, triggerNote, type Config, type ConfigSources, type SessionState,
 } from './logic'
-import { CONFIG_KEY, loadConfig, loadSession, setAutoHeld, setPaused, updateSession } from './state'
+import { CONFIG_KEY, loadEffective, readConfigFiles, loadSession, loadStoreConfig, setAutoHeld, setPaused, updateSession } from './state'
 
 const USAGE =
-  'Usage: /context-alert [status | show] | set <key> <value> | pause | resume | reset | reset session\n' +
+  'Usage: /context-alert [status | show] | set <key> <value> | pause | resume | reset | reset session | init [local]\n' +
   'Keys: mode (auto/ask/off; enabled on/off is the old name for ask/off); ' +
   'notify, midTurnToast, continue, focusAutoCompact, afterAutoCompact (on/off, or true/false); ' +
   'percent, tokens, stepPercent, stepTokens, cycleWindow (numbers); maxWait (minutes, decimals ok), reserve (whole tokens or auto), maxCycles (whole number); 0 = no limit for maxWait, reserve, maxCycles; ' +
   'interactive (auto/on/off: auto counts Claude Code cloud sessions as interactive); handoffDir (a folder, or none); trigger (percent/tokens/either); whenBusy (dialog/suggest, ask mode only)\n' +
-  'pause: no alerts and no auto cycles for this session; resume: back on.'
+  'pause: no alerts and no auto cycles for this session; resume: back on.\n' +
+  'init: write .claude/context-alert.json from the settings saved with set (only those that differ from the defaults; the files are ignored); init local: .claude/context-alert.local.json, kept out of git, with the saved settings that differ from the defaults plus the project file.'
 
 function fmtLimits(c: Config): string {
   if (c.trigger === 'percent') return `first alert at ${c.percent}%, then every +${c.stepPercent} points (trigger: percent)`
@@ -21,13 +23,15 @@ function fmtLimits(c: Config): string {
 const onOff = (b: boolean): string => (b ? 'on' : 'off')
 const limit = (n: number, unit: string): string => (n === 0 ? 'no limit' : `${n}${unit}`)
 
-function fmtConfig(c: Config): string {
+function fmtConfig(c: Config, pinned: ConfigSources['pinned'] = {}): string {
+  const m = (k: keyof Config): string => (pinned[k] ? ` (${layerLabel(pinned[k]!)})` : '')
+  const limitKeys = (['percent', 'tokens', 'stepPercent', 'stepTokens', 'trigger'] as const).filter((k) => pinned[k])
   return [
-    `mode ${c.mode} · notify ${c.notify} · midTurnToast ${c.midTurnToast} · continue ${c.continue} · whenBusy ${c.whenBusy}`,
-    fmtLimits(c),
-    `maxWait ${limit(c.maxWait, ' min')} · reserve ${c.reserve === 'auto' ? 'auto (min 80k, 15% of the auto-compact threshold)' : c.reserve === 0 ? 'no check' : formatTokens(c.reserve)} · ` +
-      `maxCycles ${limit(c.maxCycles, '')} per ${c.cycleWindow} min · focusAutoCompact ${onOff(c.focusAutoCompact)} · ` +
-      `afterAutoCompact ${onOff(c.afterAutoCompact)} · interactive ${c.interactive} · handoffDir ${c.handoffDir || 'none (./handoff/)'}`,
+    `mode ${c.mode}${m('mode')} · notify ${c.notify}${m('notify')} · midTurnToast ${c.midTurnToast}${m('midTurnToast')} · continue ${c.continue}${m('continue')} · whenBusy ${c.whenBusy}${m('whenBusy')}`,
+    fmtLimits(c) + (limitKeys.length ? ` (${limitKeys.map((k) => `${k}: ${layerLabel(pinned[k]!)}`).join(', ')})` : ''),
+    `maxWait ${limit(c.maxWait, ' min')}${m('maxWait')} · reserve ${c.reserve === 'auto' ? 'auto (min 80k, 15% of the auto-compact threshold)' : c.reserve === 0 ? 'no check' : formatTokens(c.reserve)}${m('reserve')} · ` +
+      `maxCycles ${limit(c.maxCycles, '')}${m('maxCycles')} per ${c.cycleWindow} min${m('cycleWindow')} · focusAutoCompact ${onOff(c.focusAutoCompact)}${m('focusAutoCompact')} · ` +
+      `afterAutoCompact ${onOff(c.afterAutoCompact)}${m('afterAutoCompact')} · interactive ${c.interactive}${m('interactive')} · handoffDir ${c.handoffDir || 'none (./handoff/)'}${m('handoffDir')}`,
   ].join('\n')
 }
 
@@ -49,7 +53,7 @@ function autoState(cfg: Config, s: SessionState, cycles: number, interactive: bo
 }
 
 export function statusText(
-  cfg: Config, s: SessionState, fill: string, percent?: number, tokens?: number, extra?: StatusExtra,
+  cfg: Config, s: SessionState, fill: string, percent?: number, tokens?: number, extra?: StatusExtra, sources: ConfigSources = noSources(),
 ): string {
   // Show what the next measure will do: it clears tiers when the fill is already below the first threshold.
   const t = nextThreshold(rearm(s, cfg, percent, tokens), cfg)
@@ -59,7 +63,8 @@ export function statusText(
   const cycles = startsInWindow(s.autoStarts, extra?.now ?? 0, cfg).length
   return [
     'context-alert',
-    fmtConfig(cfg),
+    fmtConfig(cfg, sources.pinned),
+    ...filesStatusLines(sources),
     `Fill now: ${fill}`,
     `Asked this session: ${asked}`,
     `Next alert at: ${fmtNext(cfg, t)}`,
@@ -118,7 +123,8 @@ export async function handleCommand($: EngineInterface, args: string, fx: Comman
       const rs = (await fx.runtimeStatus?.()) ?? { flow: 'unknown', queued: 'unknown' }
       extra = { ...rs, now: await $.clock.now() }
     } catch { extra = { flow: 'unknown', queued: 'unknown', now: await $.clock.now() } }
-    return statusText(await loadConfig($), await loadSession($, sid), fill.text, fill.percent, fill.tokens, extra)
+    const eff = await loadEffective($)
+    return statusText(eff.config, await loadSession($, sid), fill.text, fill.percent, fill.tokens, extra, eff.sources)
   }
 
   if (sub === 'pause' || sub === 'resume') {
@@ -140,13 +146,16 @@ export async function handleCommand($: EngineInterface, args: string, fx: Comman
     if (!key || vals.length === 0) return `set needs a key and a value.\n${USAGE}`
     const r = parseSet(key, vals.join(' '))
     if (!r.ok) return r.error
-    const prev = await loadConfig($)
-    const cfg: Config = { ...prev, [r.key]: r.value }
-    if (r.key === 'percent') cfg.trigger = 'percent'
-    if (r.key === 'tokens') cfg.trigger = 'tokens'
-    await $.store.set(CONFIG_KEY, storedConfig(cfg))
+    // Only the store is read and written here: a settings file's values must never be saved into it.
+    const prev = await loadStoreConfig($)
+    const saved: Config = { ...prev, [r.key]: r.value }
+    if (r.key === 'percent') saved.trigger = 'percent'
+    if (r.key === 'tokens') saved.trigger = 'tokens'
+    await $.store.set(CONFIG_KEY, storedConfig(saved))
+    const { config: cfg, sources } = await loadEffective($) // what the mod now runs on: the store with the settings files over it
     const stopped = fx.onConfig?.(cfg)
-    const note = (cfg.trigger !== prev.trigger ? `\n${triggerNote(cfg.trigger)}` : '') + (stopped ? `\n${stopped}` : '')
+    const pinNote = setOverrideNote(r.key, sources, cfg)
+    const note = (saved.trigger !== prev.trigger && !sources.pinned.trigger ? `\n${triggerNote(saved.trigger)}` : '') + (pinNote ? `\n${pinNote}` : '') + (stopped ? `\n${stopped}` : '')
     return `${r.key} = ${String(r.value)}${note}\n${fmtConfig(cfg)}`
   }
 
@@ -163,8 +172,56 @@ export async function handleCommand($: EngineInterface, args: string, fx: Comman
       return 'Cleared the asked tiers, the auto cycle count and any auto hold for this session. The next measure may alert again. (A pause stays: use resume.)'
     }
     await $.store.set(CONFIG_KEY, storedConfig(DEFAULTS))
-    fx.onConfig?.({ ...DEFAULTS })
-    return `Settings back to defaults.\n${fmtConfig(DEFAULTS)}`
+    const { config: cfg, sources } = await loadEffective($) // the files still apply
+    fx.onConfig?.(cfg)
+    const filesNote = resetFilesNote(sources)
+    return `Saved settings back to defaults.${filesNote ? `\n${filesNote}` : ''}\n${fmtConfig(cfg)}`
+  }
+
+  if (sub === 'init') {
+    if (rest.length > 1 || (rest.length === 1 && rest[0] !== 'local')) return USAGE
+    const layer = rest[0] === 'local' ? 'local' : 'project'
+    let root: string
+    try {
+      root = String(await $.session.root()).replace(/\/+$/, '')
+    } catch { root = '' }
+    if (!root) return 'init needs a project folder, and this session has none.'
+    const rel = configFileName(layer)
+    const path = `${root}/${rel}`
+    if (await $.fs.exists(path)) return `${rel} already exists, so init left it alone. Edit it by hand, or delete it first.`
+    // D53: only what this layer adds. `init` writes the saved (`set`) settings that differ from the defaults, ignoring both
+    // files; `init local` writes those that differ from defaults plus the project file.
+    const stored = await loadStoreConfig($)
+    const base = layer === 'local' ? layerConfig(undefined, (await readConfigFiles($)).filter((f) => f.layer === 'project')).config : DEFAULTS
+    const text = initText(stored, base)
+    await $.fs.write(path, text)
+    const n = Object.keys(JSON.parse(text) as object).length
+    let ignored = ''
+    if (layer === 'local') {
+      try {
+        // m2: the repo root from the session when it has one, else a `.git` (a folder, or a file in a worktree) in the root.
+        let repoRoot: string | undefined
+        try {
+          const repo = await $.session.repo()
+          const rr = repo?.root?.replace(/\/+$/, '')
+          if (rr && (root === rr || root.startsWith(`${rr}/`))) repoRoot = rr
+        } catch { /* fall back to .git */ }
+        if (repoRoot === undefined && (await $.fs.exists(`${root}/.git`))) repoRoot = root
+        if (repoRoot !== undefined) {
+          const entry = `${root.slice(repoRoot.length + 1)}${root === repoRoot ? '' : '/'}${rel}`
+          const gi = `${repoRoot}/.gitignore`
+          const next = withLocalIgnored((await $.fs.exists(gi)) ? await $.fs.read(gi) : undefined, entry)
+          if (next !== undefined) {
+            await $.fs.write(gi, next)
+            ignored = `\nAdded ${entry} to .gitignore.`
+          }
+        }
+      } catch (err) {
+        ignored = `\nCould not update .gitignore (${err instanceof Error ? err.message : String(err)}). Add ${rel} to it by hand, so this per-machine file stays out of git.`
+      }
+    }
+    const override = n > 0 ? `\nSettings in this file now override /context-alert set; edit the file to change them.` : ''
+    return `Wrote ${rel} with ${n === 0 ? 'no settings (nothing saved differs from the defaults)' : `${n} setting${n === 1 ? '' : 's'}`}.${ignored}${override}\n${text.trimEnd()}`
   }
 
   return USAGE

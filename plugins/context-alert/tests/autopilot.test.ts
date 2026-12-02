@@ -128,7 +128,7 @@ test('S5: no path: the prompt never asks, names the folder rule, the default fol
   const text = prompts(w)[0]!
   expect(text).toBe(autoHandoffPrompt(undefined, ''))
   expect(text).toContain('Do not ask me anything: pick the path yourself.')
-  expect(text).toContain('create ./handoff/YYYYMMDD_01_<short-slug>.md')
+  expect(text).toContain('create `./handoff/YYYYMMDD_01_<short-slug>.md`')
   expect(text).toContain('write a sequel')
   expect(text).toContain('context-alert:handoff-doc')
   expect(text).not.toContain('AskUserQuestion')
@@ -137,8 +137,8 @@ test('S5: no path: the prompt never asks, names the folder rule, the default fol
 test('S5: handoffDir is the fallback folder, with or without a trailing slash', async ($, on) => {
   const w = world($, on, { store: { config: { ...AUTO, handoffDir: '/p/notes' } } })
   await cross($, w)
-  expect(prompts(w)[0]).toContain('create /p/notes/YYYYMMDD_01_<short-slug>.md')
-  expect(autoHandoffPrompt(undefined, '/p/notes/')).toContain('create /p/notes/YYYYMMDD_01_')
+  expect(prompts(w)[0]).toContain('create `/p/notes/YYYYMMDD_01_<short-slug>.md`')
+  expect(autoHandoffPrompt(undefined, '/p/notes/')).toContain('create `/p/notes/YYYYMMDD_01_')
 })
 
 test('S5: the manual command keeps asking for a path (D18), even in auto mode', async ($, on) => {
