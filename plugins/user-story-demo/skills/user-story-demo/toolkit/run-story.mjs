@@ -95,10 +95,13 @@ async function writeErrorRecord( { key, mod, message, config, release, versions,
 }
 
 /**
- * Run one story. `getBrowser()` returns a connected Playwright Browser.
+ * Run one story. `getBrowser()` returns a connected Playwright Browser. `getVersions( env )` returns
+ * the run's versions, collected on the first call (right after a reset); `knownVersions()` returns
+ * them when collected, else null.
  * Returns { code, key, id, record }.
  */
-export async function runStory( { script, config, configDir, baseUrl, release, getBrowser, versions, noVideo } ) {
+export async function runStory( { script, config, configDir, baseUrl, release, getBrowser, getVersions, knownVersions, noVideo } ) {
+	let versions = knownVersions();
 	const key = script.key;
 	const releaseVideoDir = path.resolve( release.dir, config.output.videoDir );
 	const outDir = process.env.VIDEO_DIR ? path.resolve( process.env.VIDEO_DIR ) : releaseVideoDir;
@@ -147,6 +150,7 @@ export async function runStory( { script, config, configDir, baseUrl, release, g
 		resetStarted = true;
 		const state = await hook( 'reset', () => config.reset( story.profile, story.variant, env ) );
 		env.state = isObj( state ) ? { ...state } : {};
+		versions = await getVersions( env );
 		if ( typeof mod.prepare === 'function' ) {
 			console.log( 'Prepare' );
 			const extra = await hook( 'prepare', () => mod.prepare( env ) );

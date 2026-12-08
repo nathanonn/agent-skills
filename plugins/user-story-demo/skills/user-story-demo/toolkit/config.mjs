@@ -17,7 +17,7 @@ export const DEFAULTS = Object.freeze( {
 	ready: { busy: [ '[aria-busy="true"]' ], settleMs: 300, timeoutMs: 15000 },
 	viewport: { width: 1280, height: 800 },
 	encode: { fps: 15, crf: 30, preset: 'slow', tune: 'animation', gop: 150 },
-	pacing: { typeDelayMs: 45, titleCardMs: 2200, stepMs: 700, clickPauseMs: 600, endCardMs: 2400, checkTimeoutMs: 8000 },
+	pacing: { typeDelayMs: 45, titleCardMs: 2200, stepMs: 700, clickPauseMs: 600, holdMs: 1500, endCardMs: 2400, checkTimeoutMs: 8000 },
 	output: { videoDir: 'videos' },
 	budgets: { storyMB: 3, releaseMB: 60 },
 	variantLabel: 'Variant',
@@ -26,7 +26,7 @@ export const DEFAULTS = Object.freeze( {
 const KNOWN = new Set( [
 	'product', 'baseUrl', 'targets', 'cdpUrl', 'browser', 'users', 'defaultUser', 'profiles', 'variants', 'defaultVariant',
 	'variantLabel', 'resetNotes', 'login', 'reset', 'restore', 'versions', 'runJobs', 'ready', 'viewport', 'encode',
-	'pacing', 'output', 'budgets', 'readRemoteFile', 'extra',
+	'pacing', 'output', 'budgets', 'readRemoteFile', 'pageCss', 'initScript', 'extra',
 ] );
 const BROWSER_KEYS = new Set( [ 'ignoreHTTPSErrors', 'bypassCSP', 'locale', 'timezoneId', 'colorScheme', 'reducedMotion', 'headless', 'launchArgs' ] );
 
@@ -137,7 +137,7 @@ export function validateConfig( raw ) {
 	if ( raw.defaultVariant !== undefined && ! ( isObj( raw.variants ) && Object.hasOwn( raw.variants, raw.defaultVariant ) ) ) {
 		problems.push( `defaultVariant: ${ JSON.stringify( raw.defaultVariant ) } is not a key of variants` );
 	}
-	for ( const k of [ 'variantLabel', 'resetNotes' ] ) {
+	for ( const k of [ 'variantLabel', 'resetNotes', 'pageCss', 'initScript' ] ) {
 		if ( raw[ k ] !== undefined && typeof raw[ k ] !== 'string' ) {
 			problems.push( `${ k }: must be a string` );
 		}

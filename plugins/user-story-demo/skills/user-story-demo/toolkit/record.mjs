@@ -226,6 +226,8 @@ export function makeT( checkTimeoutMs = 8000 ) {
 			poll( what, () => locator.first().getAttribute( name, { timeout: 2000 } ), ( v ) => v === expected, `${ name }=${ JSON.stringify( expected ) }`, timeout ),
 		visible: ( what, locator, { timeout = checkTimeoutMs } = {} ) =>
 			poll( what, () => locator.first().isVisible(), ( v ) => v === true, 'visible', timeout ),
+		/** Any value: polls get() until ok(value) holds and returns that value; `expected` names it in the error. */
+		poll: ( what, get, ok, { timeout = checkTimeoutMs, expected = 'a value that passes the check' } = {} ) => poll( what, get, ok, expected, timeout ),
 		/** A plain value check (no polling). */
 		equal( what, actual, expected ) {
 			if ( actual !== expected ) {
@@ -367,7 +369,7 @@ export class Demo {
 		const c = this.config;
 		let variant = null;
 		if ( c.variants ) {
-			variant = s.appliesToAll ? 'All variants' : `${ c.variantLabel }: ${ c.variants[ s.variant ] ? c.variants[ s.variant ].label : s.variant }`;
+			variant = `${ c.variantLabel }: ${ s.appliesToAll ? 'all' : c.variants[ s.variant ] ? c.variants[ s.variant ].label : s.variant }`;
 		}
 		const line = [ variant, `starting state: ${ s.profile }`, `${ c.product } ${ this.release }` ].filter( Boolean ).map( esc ).join( ' · ' );
 		await this._overlay( 'card', `<span class="id">${ esc( s.id ) }</span><h1>${ esc( s.title ) }</h1><p>${ line }</p>` );
@@ -686,7 +688,11 @@ export async function recordStory( { mod, browser, config, env, release, release
 			storageState: first ? logins.get( first ).storageState : undefined,
 			...( tmpDir ? { recordVideo: { dir: tmpDir, size: viewport } } : {} ),
 		} );
-		await ctx.addInitScript( overlayInit, OVERLAY_NAMES );
+		await ctx.addInitScript( overlayInit, { ...OVERLAY_NAMES, pageCss: config.pageCss || '' } );
+		if ( config.initScript ) {
+			// The config's own init script: every page and frame, logged in or not.
+			await ctx.addInitScript( config.initScript );
+		}
 		for ( const [ name, l ] of logins ) {
 			if ( l.initScript ) {
 				await ctx.addInitScript( userInitScript( name, first, l.initScript ) );
@@ -715,6 +721,8 @@ export async function recordStory( { mod, browser, config, env, release, release
 		try {
 			await mod.run( demo );
 			demo._raise();
+			// Hold the last outcome on screen before the end card covers it.
+			await sleep( config.pacing.holdMs );
 		} catch ( e ) {
 			const pending = demo._pending;
 			errorKind = pending && pending.kind === 'guard' ? 'guard' : 'step';

@@ -282,8 +282,15 @@ async function runStories( { config, configFile, release, args } ) {
 			console.error( `Refused: ${ e.message }` );
 			return 2;
 		}
-		const versions = await collectVersions( config, makeEnv( { config, baseUrl: config.baseUrl, release: release.label, cwd: path.dirname( configFile ) } ), handle );
-		console.log( `Versions: ${ versionLine( versions ) }` );
+		// Versions come from the site as a story sees it: once, after the first reset of the run.
+		let versions = null;
+		const getVersions = async ( env ) => {
+			if ( ! versions ) {
+				versions = await collectVersions( config, env, handle );
+				console.log( `Versions: ${ versionLine( versions ) }` );
+			}
+			return versions;
+		};
 
 		const getBrowser = async () => {
 			if ( ! handle.browser.isConnected() ) {
@@ -303,7 +310,8 @@ async function runStories( { config, configFile, release, args } ) {
 				baseUrl: config.baseUrl,
 				release,
 				getBrowser,
-				versions,
+				getVersions,
+				knownVersions: () => versions,
 				noVideo: args.noVideo,
 			} );
 			summary.push( `${ path.basename( script.file, '.mjs' ) || key }: ${ code === 0 ? 'pass' : code === 1 ? 'FAIL' : `ERROR (${ code })` }` );

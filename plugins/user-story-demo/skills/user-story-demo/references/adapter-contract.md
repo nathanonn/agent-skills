@@ -21,15 +21,17 @@ One ES module at `<demos dir>/demo.config.mjs`, shared by all releases (the rele
 | `login` | yes unless every story is `loggedOut` | `async (context, user, env) => void \| { initScript? }` | none | `context` is a fresh, unrecorded browser context; on return it must be authenticated. The toolkit saves its storage state per user. Session storage is not in a saved state: return `initScript` (JS text injected into the recorded context before each page) for an app that logs in through it |
 | `reset` | yes | `async (profile, variant, env) => object \| void` | none | Bring the target to the profile in the variant (`variant` is `undefined` with no variants). Runs before every story. A returned JSON-safe object becomes `env.state` and `d.state` |
 | `restore` | no | `async (env) => void` | no-op | After every story, pass or fail |
-| `versions` | no | `async (env) => { [label]: string }` | `{}` | App-stack versions for the index; the toolkit adds browser and Playwright |
+| `versions` | no | `async (env) => { [label]: string }` | `{}` | App-stack versions for the index; the toolkit adds browser and Playwright. Runs once per run, on a reset site: after the first story's `reset`, before its `prepare` |
 | `runJobs` | no | `async (env) => void` | none | Run due background jobs; powers `d.runJobs()` |
 | `ready` | no | `{ busy?, settleMs?, timeoutMs? }` | `{ busy: ['[aria-busy="true"]'], settleMs: 300, timeoutMs: 15000 }` | `busy`: selectors that must match no visible element before `settle()` returns |
 | `viewport` | no | `{ width, height }` | 1280×800 | |
 | `encode` | no | `{ fps, crf, preset, tune, gop }` | `15, 30, 'slow', 'animation', 150` | |
-| `pacing` | no | `{ typeDelayMs, titleCardMs, stepMs, clickPauseMs, endCardMs, checkTimeoutMs }` | `45, 2200, 700, 600, 2400, 8000` | Feeds the `d.*` defaults |
+| `pacing` | no | `{ typeDelayMs, titleCardMs, stepMs, clickPauseMs, holdMs, endCardMs, checkTimeoutMs }` | `45, 2200, 700, 600, 1500, 2400, 8000` | Feeds the `d.*` defaults. `holdMs`: the last screen stays this long before the end card (not after a failed step) |
 | `output` | no | `{ videoDir }` | `'videos'` (relative to the release folder) | Env `VIDEO_DIR` wins |
 | `budgets` | no | `{ storyMB, releaseMB }` | `3, 60` | Warnings only |
 | `readRemoteFile` | no | `async (remotePath, env) => Buffer` | none | Fetch a download's bytes from a browser on another machine (see `record.md`) |
+| `pageCss` | no | string | none | CSS added to every recorded page at document start (top frame), logged in or not: hide dev-only toolbars or notices here, not in scripts |
+| `initScript` | no | string | none | JS text run in every page and frame of the recorded context before the page's own scripts, logged in or not (check `window.top === window` for the top frame only) |
 | `extra` | no | object | `{}` | Adapter-private; scripts read `d.config.extra` |
 
 ## The `env` object

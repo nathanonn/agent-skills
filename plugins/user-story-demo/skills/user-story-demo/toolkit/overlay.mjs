@@ -4,7 +4,12 @@
  * scripts and Playwright locators never see it.
  *
  * overlayInit() is serialised into every document of the recording context (addInitScript), so
- * it must stay self-contained: no references to anything outside its own body except `names`.
+ * it must stay self-contained: no references to anything outside its own body except `names`
+ * (OVERLAY_NAMES plus `pageCss`, the config's page CSS).
+ *
+ * The host is a manual popover, so it sits in the browser's top layer: a modal <dialog>, a page
+ * popover or a fullscreen element would otherwise draw over it whatever its z-index. It is shown
+ * again whenever one of those opens, so it stays the topmost entry.
  */
 
 export const OVERLAY_NAMES = Object.freeze( { host: 'usd-overlay', global: '__usdDemo', stateKey: '__usdDemoState' } );
@@ -33,6 +38,7 @@ export function overlayInit( names ) {
 	};
 	let root = null;
 	let host = null;
+	let pageStyle = null;
 	const $ = ( sel ) => ( root ? root.querySelector( sel ) : null );
 	const css = `
 		:host { all: initial; }
@@ -73,24 +79,53 @@ export function overlayInit( names ) {
 	`;
 	const cursorSvg = '<svg width="26" height="32" viewBox="0 0 26 32" xmlns="http://www.w3.org/2000/svg"><path d="M2 2 L2 26 L8.5 20 L13 30 L17.5 28 L13 18.5 L22 18.5 Z" fill="#fff" stroke="#111" stroke-width="2" stroke-linejoin="round"/></svg>';
 
+	// Put the host on top of the top layer (hide, then show again moves it to the end). Where
+	// popovers are missing, the z-index still covers everything outside the top layer.
+	function lift() {
+		if ( ! host || ! host.isConnected || typeof host.showPopover !== 'function' ) {
+			return;
+		}
+		try {
+			if ( host.matches( ':popover-open' ) ) {
+				host.hidePopover();
+			}
+			host.showPopover();
+		} catch ( e ) {}
+	}
+
 	function mount() {
 		if ( ! document.documentElement ) {
 			return !! root;
 		}
 		if ( root ) {
 			// The app removed the host element (for example by replacing <html> children): put it back.
+			if ( pageStyle && ! pageStyle.isConnected ) {
+				document.documentElement.appendChild( pageStyle );
+			}
 			if ( ! host.isConnected ) {
 				document.documentElement.appendChild( host );
+				lift();
 			}
 			return true;
 		}
+		if ( names.pageCss ) {
+			// The config's page CSS, in place before the page paints anything.
+			pageStyle = document.createElement( 'style' );
+			pageStyle.textContent = names.pageCss;
+			document.documentElement.appendChild( pageStyle );
+		}
 		host = document.createElement( names.host );
 		host.setAttribute( 'aria-hidden', 'true' );
-		host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:block;';
+		// The box reset keeps a popover's own styles (border, padding, fit-content size) off the layer.
+		host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;pointer-events:none;display:block;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:transparent;overflow:visible;';
+		if ( typeof host.showPopover === 'function' ) {
+			host.popover = 'manual';
+		}
 		// Closed: page scripts get null from host.shadowRoot and cannot reach or restyle it.
 		root = host.attachShadow( { mode: 'closed' } );
 		root.innerHTML = `<style>${ css }</style><div class="layer"><div class="hl"></div><div class="caption"></div><div class="toasts"></div><div class="cursor">${ cursorSvg }</div><div class="card"></div></div>`;
 		document.documentElement.appendChild( host );
+		lift();
 		const s = read();
 		if ( s.caption ) {
 			api.caption( s.caption, s.captionTop, true );
@@ -204,4 +239,21 @@ export function overlayInit( names ) {
 		} );
 		mo.observe( document, { childList: true, subtree: true } );
 	}
+	// Something entered the top layer: a modal dialog (its open attribute), a page popover (toggle
+	// events, caught on the way down) or a fullscreen element. Lift the overlay above it.
+	new MutationObserver( ( records ) => {
+		if ( records.some( ( r ) => r.target.localName === 'dialog' && r.target.hasAttribute( 'open' ) ) ) {
+			lift();
+		}
+	} ).observe( document, { subtree: true, attributes: true, attributeFilter: [ 'open' ] } );
+	document.addEventListener(
+		'toggle',
+		( e ) => {
+			if ( e.target !== host && e.newState === 'open' ) {
+				lift();
+			}
+		},
+		true
+	);
+	document.addEventListener( 'fullscreenchange', () => lift(), true );
 }
