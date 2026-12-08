@@ -18,7 +18,7 @@ Helpers for recording demos of a WordPress site or plugin. Copy the files below 
 - **A disposable second site, never the development site.** Use a site that exists only to be reset, for example a wp-env tests site or a throwaway install. The reset wipes posts, users and settings before every story.
 - **A test-suite run may wipe it.** A PHPUnit run, for example, reinstalls the tests database and can leave your plugin inactive or another theme active. The profile reset must rebuild everything it needs (activate the plugin and theme, seed content), so running the reset again is always enough.
 - **Paid-plan variants are simulated, never licensed.** A paid variant writes a must-use plugin shim that makes the product read that plan; `restore` removes every shim. Never install or activate a real licence on the demo site.
-- **A site shared with the test suite gets its baseline back.** When the disposable site is also the test suite's site, list every setting the reset changes outside content (theme, dev plugins such as Query Monitor, plan) and have `restore` set each one back to the suite's baseline.
+- **A site shared with the test suite gets its baseline back.** When the disposable site is also the test suite's site, list every setting the reset changes outside content (theme, dev plugins such as Query Monitor, plan) and have `restore` set each one back to the suite's baseline. Users are shared too: `demo_user()` resets an existing user's password and display name on every reset, so set `DEMO_PASSWORD` in `seed.php` (and the adapter's `password`) to the password the suite already uses for those accounts and pass their existing display names, or seed separate demo users the suite never logs in as. With the skeleton's default password the suite's own logins fail after the first reset.
 
 ## Wiring
 
@@ -46,6 +46,8 @@ What the adapter runs (all async through `env.exec`, which sets `BASE_URL`):
 `ready` defaults to `busy: ['.components-spinner', '[aria-busy="true"]']`. Any hook or field you pass yourself wins over the pack's.
 
 **`WP_CLI`.** `seed.sh` runs WP-CLI through the command prefix in `WP_CLI` (split on spaces; default `wp`). It assumes no Docker or wp-env: set the prefix your stack needs, for example `wp --path=/var/www/demo`, `ssh demo-box wp --path=/srv/site`, `docker compose exec -T wordpress wp`, or a wp-env run on its tests container. The prefix must pass stdin through (`seed.php` is piped to `wp eval-file -`). Status lines a wrapper prints on stderr are ignored.
+
+WP-CLI runs with PHP's default 128 MB memory limit, which heavier sites (WooCommerce, for example) can run out of during a reset. Raise it in the prefix by calling WP-CLI through PHP: `WP_CLI="<prefix> php -d memory_limit=512M /usr/local/bin/wp"`, for example `npx wp-env run cli php -d memory_limit=512M /usr/local/bin/wp` (use the path of `wp` inside the container or host). wp-env swallows `--help` (it shows its own help, not WP-CLI's), so do not use it to test a wp-env prefix; run `$WP_CLI option get home` instead.
 
 **Identity check.** `seed.sh` exits 2 unless `wp option get home` equals `BASE_URL`, so a prefix that reaches the wrong site never resets it.
 

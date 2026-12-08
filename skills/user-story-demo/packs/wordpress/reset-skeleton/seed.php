@@ -22,7 +22,11 @@ $a  = array_slice( $args, 1 );
 /** Must-use plugin files this tooling may write; restore removes them all. */
 const DEMO_SHIMS = array( 'demo-videos-variant.php' );
 
-/** Throwaway password for every seeded demo user (the adapter's `password` option). */
+/**
+ * Throwaway password for every seeded demo user (the adapter's `password` option). demo_user()
+ * sets it on existing users too: on a site shared with a test suite, use the password the suite
+ * already uses for those users (and keep their display names), or seed separate demo users.
+ */
 const DEMO_PASSWORD = 'change-me-demo-only';
 
 /**

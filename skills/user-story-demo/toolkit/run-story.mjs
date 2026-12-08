@@ -12,7 +12,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { exec, makeEnv } from './adapter-kit.mjs';
 import { validateStory } from './config.mjs';
-import { AdapterError, cleanupTmp, encodeLine, encodeMp4, probeDuration, recordStory } from './record.mjs';
+import { AdapterError, cleanupTmp, errorDetail, failureReason, encodeLine, encodeMp4, probeDuration, recordStory } from './record.mjs';
 import { assertTarget } from './safety.mjs';
 
 const MB = 1024 * 1024;
@@ -164,7 +164,7 @@ export async function runStory( { script, config, configDir, baseUrl, release, g
 			console.warn( `WARNING: ${ key } finished without calling d.titleCard(), so nothing was trimmed: the MP4 starts with the page load instead of the title card.` );
 		}
 	} catch ( e ) {
-		errors.push( firstLine( e ) );
+		errors.push( e instanceof AdapterError ? e.message : failureReason( e ) );
 		code = 2;
 	} finally {
 		if ( resetStarted && typeof config.restore === 'function' ) {
@@ -172,7 +172,7 @@ export async function runStory( { script, config, configDir, baseUrl, release, g
 				await config.restore( env );
 				console.log( 'Restore: done' );
 			} catch ( e ) {
-				errors.push( `adapter.restore: ${ firstLine( e ) }` );
+				errors.push( `adapter.restore: ${ errorDetail( e ) }` );
 				code = 2;
 			}
 		}

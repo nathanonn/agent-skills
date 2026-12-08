@@ -23,10 +23,30 @@ import { armNavigationGuard } from './safety.mjs';
 const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 const firstLine = ( e ) => String( ( e && e.message ) || e ).split( '\n' )[ 0 ];
 
-/** An adapter hook failed; the runner prints `adapter.<fn>: <message>` and exits 2. */
+/**
+ * An error's first line plus the last `maxLines` non-empty lines after it, indented. exec() puts a
+ * failed command's output after the first line, so this keeps the real cause in sight.
+ */
+export function errorDetail( e, maxLines = 30 ) {
+	const lines = String( ( e && e.message ) || e ).split( '\n' );
+	const rest = lines
+		.slice( 1 )
+		.map( ( l ) => l.trimEnd() )
+		.filter( ( l ) => l.trim() )
+		.slice( -maxLines );
+	return rest.length ? `${ lines[ 0 ] }\n${ rest.map( ( l ) => `    ${ l }` ).join( '\n' ) }` : lines[ 0 ];
+}
+
+/** errorDetail() for a failed command or adapter hook (Playwright errors keep their first line). */
+export function failureReason( e ) {
+	const fromCommand = e && ( typeof e.stdout === 'string' || /^adapter\./.test( String( e.message ) ) );
+	return fromCommand ? errorDetail( e ) : firstLine( e );
+}
+
+/** An adapter hook failed; the runner prints `adapter.<fn>: <message>` (with the command's output) and exits 2. */
 export class AdapterError extends Error {
 	constructor( fn, cause ) {
-		super( `adapter.${ fn }: ${ firstLine( cause ) }` );
+		super( `adapter.${ fn }: ${ errorDetail( cause ) }` );
 		this.name = 'AdapterError';
 		this.fn = fn;
 		this.exitCode = 2;
@@ -132,7 +152,7 @@ export async function loginUser( browser, config, user, env, viewport ) {
 		const out = await config.login( ctx, user, env );
 		return { storageState: await ctx.storageState(), initScript: out && typeof out.initScript === 'string' ? out.initScript : null };
 	} catch ( e ) {
-		throw new AdapterError( 'login', `${ user }: ${ firstLine( e ) }` );
+		throw new AdapterError( 'login', `${ user }: ${ errorDetail( e ) }` );
 	} finally {
 		await ctx.close().catch( () => {} );
 	}
@@ -607,7 +627,7 @@ export class Demo {
 				? Promise.resolve()
 						.then( () => this.config.runJobs( this.env ) )
 						.catch( ( e ) => {
-							throw new Error( `adapter.runJobs: ${ firstLine( e ) }` );
+							throw new Error( `adapter.runJobs: ${ errorDetail( e ) }` );
 						} )
 				: Promise.reject( new Error( 'd.runJobs(): demo.config.mjs has no runJobs hook' ) );
 		// Mark handled now; the script's own await still sees the rejection.
@@ -637,8 +657,8 @@ export class Demo {
 			await this._overlay( 'toast', exp.label, true );
 		} catch ( e ) {
 			this._raise();
-			this.results.set( id, { status: 'fail', reason: firstLine( e ) } );
-			console.log( `  check ${ id }: FAIL ${ firstLine( e ) }` );
+			this.results.set( id, { status: 'fail', reason: failureReason( e ) } );
+			console.log( `  check ${ id }: FAIL ${ failureReason( e ) }` );
 			await this._overlay( 'toast', exp.label, false );
 		}
 	}
@@ -726,7 +746,7 @@ export async function recordStory( { mod, browser, config, env, release, release
 		} catch ( e ) {
 			const pending = demo._pending;
 			errorKind = pending && pending.kind === 'guard' ? 'guard' : 'step';
-			error = pending ? `Step ${ demo.currentStep ?? '?' } failed: ${ pending.message }` : `Step ${ demo.currentStep ?? '?' } failed: ${ firstLine( e ) }`;
+			error = pending ? `Step ${ demo.currentStep ?? '?' } failed: ${ pending.message }` : `Step ${ demo.currentStep ?? '?' } failed: ${ failureReason( e ) }`;
 			if ( errorKind === 'guard' ) {
 				error = pending.message;
 			}

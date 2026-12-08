@@ -71,7 +71,12 @@ export function exec( cmd, args = [], opts = {} ) {
 				resolve( result );
 				return;
 			}
-			const tail = ( stderr.trim() || stdout.trim() ).split( '\n' ).slice( -8 ).join( '\n' );
+			// Both streams: a wrapper (wp-env, docker) may print status on stderr while the
+			// command's own error goes to stdout. Last 15 non-empty lines of each.
+			const last = ( t ) => t.split( '\n' ).filter( ( l ) => l.trim() ).slice( -15 ).join( '\n' );
+			const errTail = last( stderr );
+			const outTail = last( stdout );
+			const tail = errTail && outTail ? `stderr:\n${ errTail }\nstdout:\n${ outTail }` : errTail || outTail;
 			const err = new Error( `${ [ cmd, ...args ].join( ' ' ) } exited ${ signal ? `on ${ signal }` : code }${ tail ? `:\n${ tail }` : '' }` );
 			Object.assign( err, result );
 			reject( err );

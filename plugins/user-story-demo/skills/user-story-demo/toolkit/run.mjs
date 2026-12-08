@@ -18,7 +18,7 @@ import { readdir, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { configureKit, exec, makeEnv } from './adapter-kit.mjs';
 import { ConfigError, DEMOS_DIR, TOOLKIT_DIR, loadConfig, resolveRelease, selectStories } from './config.mjs';
-import { AdapterError, contextOptions, loginUser, openBrowser, playwrightInfo } from './record.mjs';
+import { AdapterError, contextOptions, errorDetail, loginUser, openBrowser, playwrightInfo } from './record.mjs';
 import * as review from './review.mjs';
 import { runStory } from './run-story.mjs';
 import { SafetyError, assertTarget, confirmTarget, describeReset, isConfirmed, originOf } from './safety.mjs';
@@ -144,7 +144,7 @@ async function collectVersions( config, env, handle ) {
 		try {
 			app = ( await config.versions( env ) ) || {};
 		} catch ( e ) {
-			console.warn( `WARNING: adapter.versions: ${ firstLine( e ) }` );
+			console.warn( `WARNING: adapter.versions: ${ errorDetail( e ) }` );
 		}
 	}
 	return { ...app, browser: handle.label, playwright: handle.pw.version };
@@ -218,7 +218,7 @@ async function runCheck( { config, configFile, release, args } ) {
 		} catch ( e ) {
 			line( e instanceof AdapterError ? e.fn : 'check', false, e.message );
 			if ( resetDone && typeof config.restore === 'function' ) {
-				await config.restore( env ).catch( ( r ) => console.error( `adapter.restore: ${ firstLine( r ) }` ) );
+				await config.restore( env ).catch( ( r ) => console.error( `adapter.restore: ${ errorDetail( r ) }` ) );
 			}
 			return 2;
 		}
@@ -231,7 +231,7 @@ async function runCheck( { config, configFile, release, args } ) {
 				line( 'restore', true, 'no restore hook (no-op)' );
 			}
 		} catch ( e ) {
-			line( 'restore', false, `adapter.restore: ${ firstLine( e ) }` );
+			line( 'restore', false, `adapter.restore: ${ errorDetail( e ) }` );
 			return 2;
 		}
 		console.log( 'Check passed.' );

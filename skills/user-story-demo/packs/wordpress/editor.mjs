@@ -29,22 +29,45 @@ export async function openFromPostsList( d, title, { listPath = '/wp-admin/edit.
 	await editorReady( d );
 }
 
-/** Wait for the canvas title and the header Save button, then let the editor settle. */
+/**
+ * Wait for the canvas title and the editor store to finish loading the post, then let the editor
+ * settle. Does not depend on the header button's label: an unchanged draft shows a disabled
+ * "Saved", an edited one "Save draft", a published post "Save" (or "Update" before WordPress 6.5).
+ */
 export async function editorReady( d ) {
 	const { page } = d;
 	await titleField( page ).waitFor( { timeout: 30000 } );
-	await saveButton( page ).waitFor( { timeout: 30000 } );
+	await page.waitForFunction(
+		() => {
+			const ed = window.wp && window.wp.data && window.wp.data.select( 'core/editor' );
+			if ( ! ed || ! ed.getCurrentPostId() ) {
+				return false;
+			}
+			return typeof ed.__unstableIsEditorReady === 'function' ? ed.__unstableIsEditorReady() : true;
+		},
+		null,
+		{ timeout: 30000 }
+	);
 	await d.settle( 800 );
 }
 
-/** The editor header's "Save" button (a published post; drafts show "Save draft"). */
-export function saveButton( page, { name = 'Save' } = {} ) {
-	return page.locator( '.editor-header, .edit-post-header' ).first().getByRole( 'button', { name, exact: true } );
+/** Header labels that save without publishing: drafts, pending posts, published posts, older WordPress. */
+const SAVE_LABEL = /^(Save draft|Save as pending|Save|Update)$/;
+
+/**
+ * The editor header's save button. With `name` it is the button with exactly that label; without
+ * it, whichever save button the post shows ("Save draft", "Save as pending", "Save" or "Update",
+ * never "Publish"). WordPress shows it only once there is something to save.
+ */
+export function saveButton( page, { name } = {} ) {
+	const header = page.locator( '.editor-header, .edit-post-header' ).first();
+	return ( name ? header.getByRole( 'button', { name, exact: true } ) : header.getByRole( 'button', { name: SAVE_LABEL } ) ).first();
 }
 
 /**
- * Click "Save" and wait until the post is saved (not saving, not autosaving, no unsaved
- * changes), then point at the editor's "updated" snackbar when it shows.
+ * Click the save button (or `button`) and wait until the post is saved (not saving, not
+ * autosaving, no unsaved changes), then point at the editor's snackbar ("Draft saved.",
+ * "Post updated.", "Post published.") when it shows.
  */
 export async function savePost( d, { pauseAfter = 700, button } = {} ) {
 	const { page } = d;
@@ -57,7 +80,7 @@ export async function savePost( d, { pauseAfter = 700, button } = {} ) {
 		null,
 		{ timeout: 20000 }
 	);
-	const done = page.locator( '.components-snackbar', { hasText: /updated/i } ).first();
+	const done = page.locator( '.components-snackbar', { hasText: /updated|saved|published/i } ).first();
 	if ( await done.isVisible().catch( () => false ) ) {
 		await d.captionTop( true ); // the snackbar sits under the caption
 		await d.highlight( done, 1000 );

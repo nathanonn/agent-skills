@@ -18,6 +18,9 @@
 #               WP_CLI="ssh demo-box wp --path=/srv/site"
 #               WP_CLI="docker compose exec -T wordpress wp --allow-root"
 #             It must pass stdin through (seed.php is piped to `wp eval-file -`).
+#             Out of PHP memory on a heavier site? Call WP-CLI through PHP with a higher limit:
+#               WP_CLI="npx wp-env run cli php -d memory_limit=512M /usr/local/bin/wp"
+#             (wp-env swallows --help; test a prefix with `$WP_CLI option get home`.)
 #   WP_VERSION_PLUGINS  plugin slugs `versions` reports, space-separated (the plugin under test
 #             first); set it in the adapter's resetEnv.
 
@@ -27,7 +30,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 read -r -a WP_PREFIX <<< "${WP_CLI:-wp}"
 
 # wp <args…>   WP-CLI on the target, stdout only (a wrapper's status lines on stderr stay there).
-wp() { "${WP_PREFIX[@]}" "$@"; }
+wp() { command "${WP_PREFIX[@]}" "$@"; } # `command`: the default prefix "wp" must reach the binary, not this function
 
 # last <cmd…>   the last non-empty output line of a command (wrappers may print banners first).
 last() { "$@" | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 1; }
@@ -52,6 +55,9 @@ home="$(last wp option get home 2>/dev/null || true)"
 home="${home%/}"
 if [ "$home" != "$want" ]; then
 	echo "seed.sh: refusing: the site WP_CLI reaches has home '${home:-<no answer>}', not BASE_URL '$want'" >&2
+	# Show why (a wrong prefix, PHP out of memory, a stopped container): WP-CLI's own output, both streams.
+	echo "seed.sh: \`${WP_CLI:-wp} option get home\` said:" >&2
+	{ wp option get home 2>&1 || true; } | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 15 | sed 's/^/  /' >&2 || true
 	exit 2
 fi
 
