@@ -247,10 +247,11 @@ function parseStoryFile( text, config ) {
 				cur.profile = ticks[ 0 ] || null;
 				const v = variantRe.exec( line );
 				cur.variant = v ? v[ 1 ] : ticks[ 1 ] || null;
-				// Optional trailing parts: "· logged out", "· viewport 390×844".
+				// Optional trailing parts: "· logged out", "· viewport 390×844" (also "phone viewport 390x844"
+				// or "390×844 viewport").
 				cur.loggedOut = /·\s*logged out\b/i.test( line );
-				const vp = /·\s*viewport\s+(\d+)\s*[×x]\s*(\d+)/i.exec( line );
-				cur.viewport = vp ? { width: Number( vp[ 1 ] ), height: Number( vp[ 2 ] ) } : null;
+				const vp = /\bviewport\b[^·\d]*?(\d+)\s*[×x]\s*(\d+)|(\d+)\s*[×x]\s*(\d+)\s*(?:px\s*)?viewport\b/i.exec( line );
+				cur.viewport = vp ? { width: Number( vp[ 1 ] || vp[ 3 ] ), height: Number( vp[ 2 ] || vp[ 4 ] ) } : null;
 			}
 			if ( allRe.test( line ) ) {
 				cur.allVariants = true;
