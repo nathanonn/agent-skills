@@ -29,6 +29,11 @@
       "skills": ["extract-design-md", "extract-design-system", "design-system-to-skill", "pixel-diff"]
     },
     {
+      "title": "Testing",
+      "description": "Skills for checking that a web app works, with evidence a reviewer can watch.",
+      "skills": ["user-story-demo"]
+    },
+    {
       "title": "Media",
       "description": "Skills for generating images and visual assets.",
       "skills": ["codex-imagegen"]

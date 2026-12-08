@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "user-story-demo",
+  "displayName": "User Story Demo",
+  "version": "0.1.0",
+  "description": "Record checked MP4 demo videos of a web app's user stories, where each video doubles as a test. Includes a WordPress pack. Beta.",
+  "author": {
+    "name": "Nathan Onn",
+    "url": "https://github.com/nathanonn"
+  },
+  "repository": "https://github.com/nathanonn/agent-skills",
+  "license": "MIT",
+  "keywords": ["demo-videos", "user-stories", "playwright", "e2e-testing", "wordpress", "testing"]
+}

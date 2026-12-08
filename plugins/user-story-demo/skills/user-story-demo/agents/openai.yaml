@@ -1,0 +1,4 @@
+interface:
+  display_name: "User story demo"
+  short_description: "Record checked demo videos of user stories"
+  default_prompt: "Use $user-story-demo to record demo videos of the user stories for this release."

@@ -44,7 +44,7 @@ Never hand-edit files under `skills/` — they are overwritten on every sync.
 - Keep descriptions to 25 words or fewer.
 - A new skill needs:
   - a `plugins/<name>/` plugin
-  - a marketplace entry with a category from {workflow, codex-goal, wordpress, design, media, hooks}
+  - a marketplace entry with a category from {workflow, codex-goal, wordpress, design, testing, media, hooks}
   - a row in the README group that matches its category
   - a `plugins/<name>/README.md` item page, copied from [`plugins/ask-first/README.md`](plugins/ask-first/README.md)
   - an entry in `skills.sh.json`

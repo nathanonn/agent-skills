@@ -1,6 +1,6 @@
 # Agent Skills
 
-15 skills and 2 Claude Code plugins for autonomous development workflows: planning, orchestration, Codex `/goal` bundles, WordPress, design systems and handoffs. The skills install into Claude Code, Codex, Cursor, GitHub Copilot and other agents; the plugins need Claude Code.
+16 skills and 2 Claude Code plugins for autonomous development workflows: planning, orchestration, Codex `/goal` bundles, WordPress, design systems and handoffs. The skills install into Claude Code, Codex, Cursor, GitHub Copilot and other agents; the plugins need Claude Code.
 
 By [Nathan Onn](https://www.nathanonn.com)
 
@@ -48,6 +48,11 @@ Pick a skill, then [install](#install) it. Each name links to its page with exam
 | [design-system-to-skill](plugins/design-system-to-skill/README.md) | Convert an extract-design-system output bundle into a self-contained, auto-triggering per-brand Claude Code skill that later agents use to build pages native to that brand. | "turn this design system into a skill" | Claude Code |
 | [pixel-diff](plugins/pixel-diff/README.md) | Compare two screenshots or images pixel by pixel: highlight changed pixels, count and locate differences, and check optional acceptance limits. | "compare these two screenshots", "pixel diff the prototype against the build" | Any agent |
 
+### Testing
+| Skill | What it does | Say | Works with |
+|---|---|---|---|
+| [user-story-demo](plugins/user-story-demo/README.md) | Record checked MP4 demo videos of a web app's user stories, where each video doubles as a test. Includes a WordPress pack. Beta. | "record demo videos of the user stories for this release", "re-record US-03 after this feedback" | Any agent |
+
 ### Media
 | Skill | What it does | Say | Works with |
 |---|---|---|---|
@@ -92,6 +97,7 @@ Per-agent flags, global installs, manual copy, hooks setup and updating: [docs/i
 | Codex CLI | codex-imagegen | `npm i -g @openai/codex`, then `codex login` (see [its page](plugins/codex-imagegen/README.md)) |
 | Node.js 20.10+ | validate-block-markup (first run downloads ~545 MB into the skill folder) | |
 | Node.js 18+ | design-system-to-skill | |
+| Node.js 20+, `ffmpeg` on `PATH`, a disposable target app | user-story-demo (setup runs `npm ci`; Playwright then installs its own browser and ffmpeg build) | |
 | Python 3.11-3.13 with `venv` and `pip` | pixel-diff (first run installs Pillow and NumPy into its own environment, which needs network access once) | |
 | `curl`, `jq` 1.6+, an admin Application Password | wp-rest-api | |
 | Claude Code with hooks support | wp-credential-guard, context-alert | |
