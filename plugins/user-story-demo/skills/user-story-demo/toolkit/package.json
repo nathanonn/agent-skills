@@ -1,12 +1,12 @@
 {
   "name": "user-story-demo-toolkit",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "Records checked user-story demo videos: runner, recorder, overlay and review tools.",
   "private": true,
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": ">=18"
+    "node": ">=20"
   },
   "scripts": {
     "check": "node run.mjs --check",

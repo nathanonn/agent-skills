@@ -1,6 +1,6 @@
 ---
 name: user-story-demo
-description: Record checked MP4 demo videos of user stories: write the stories from specs and code, script them, record, and re-record one after feedback. Use when a release needs demo videos or a demo must be re-recorded.
+description: Record checked MP4 demo videos of user stories. Write the stories from specs and code, script them, record, and re-record one after feedback. Use when a release needs demo videos or a demo must be re-recorded.
 ---
 
 # User-story demo videos
