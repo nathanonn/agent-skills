@@ -67,4 +67,6 @@ export default {
   ready: { busy: ['[aria-busy="true"]'] },
 
   // Optional: viewport, pacing, encode, budgets, output, browser, readRemoteFile, extra.
+  // pageCss: '<CSS for every recorded page, e.g. hide dev-only toolbars>',
+  // initScript: '<JS run in every recorded page before its own scripts>',
 };

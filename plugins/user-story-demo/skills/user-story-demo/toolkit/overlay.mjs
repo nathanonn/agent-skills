@@ -99,7 +99,7 @@ export function overlayInit( names ) {
 		}
 		if ( root ) {
 			// The app removed the host element (for example by replacing <html> children): put it back.
-			if ( pageStyle && ! pageStyle.isConnected ) {
+			if ( ! pageStyle.isConnected ) {
 				document.documentElement.appendChild( pageStyle );
 			}
 			if ( ! host.isConnected ) {
@@ -108,12 +108,11 @@ export function overlayInit( names ) {
 			}
 			return true;
 		}
-		if ( names.pageCss ) {
-			// The config's page CSS, in place before the page paints anything.
-			pageStyle = document.createElement( 'style' );
-			pageStyle.textContent = names.pageCss;
-			document.documentElement.appendChild( pageStyle );
-		}
+		// The host is a popover, so it gets a ::backdrop: keep it clear of any page rule such as
+		// `::backdrop { background: … }`. Then the config's page CSS, in place before the page paints.
+		pageStyle = document.createElement( 'style' );
+		pageStyle.textContent = `${ names.host }::backdrop { background: none !important; backdrop-filter: none !important; }\n${ names.pageCss || '' }`;
+		document.documentElement.appendChild( pageStyle );
 		host = document.createElement( names.host );
 		host.setAttribute( 'aria-hidden', 'true' );
 		// The box reset keeps a popover's own styles (border, padding, fit-content size) off the layer.

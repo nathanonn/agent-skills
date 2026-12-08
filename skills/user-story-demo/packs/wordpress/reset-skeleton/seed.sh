@@ -102,14 +102,17 @@ case "${1:-}" in
 		theme="$(last wp theme list --status=active --field=title) $(last wp theme list --status=active --field=version)"
 		out="$(printf '"WordPress":"%s","PHP":"%s","Theme":"%s"' "$(json_escape "$wpv")" "$(json_escape "$phpv")" "$(json_escape "$theme")")"
 		for slug in ${WP_VERSION_PLUGINS:-}; do
-			title="$(last wp plugin get "$slug" --field=title)"
-			ver="$(last wp plugin get "$slug" --field=version)"
+			# A slug that is not installed is reported as such; it never stops the other versions.
+			title="$(last wp plugin get "$slug" --field=title 2>/dev/null || true)"
+			ver="$(last wp plugin get "$slug" --field=version 2>/dev/null || true)"
+			[ -n "$title" ] || title="$slug"
+			[ -n "$ver" ] || ver="not installed"
 			out+="$(printf ',"%s":"%s"' "$(json_escape "$title")" "$(json_escape "$ver")")"
 		done
 		printf '{%s}\n' "$out"
 		;;
 	'')
-		sed -n '2,20p' "$0" >&2
+		sed -n '2,22p' "$0" >&2
 		exit 2
 		;;
 	*)

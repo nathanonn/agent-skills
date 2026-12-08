@@ -15,7 +15,7 @@ Goal: `node <demos dir>/_toolkit/run.mjs --check` exits 0. Propose every answer 
 5. Variants, if the project has a second axis such as plan or role (see the adapter contract).
 6. Browser: local Chromium (default), or a CDP URL of a browser on another machine or container.
 7. Whether background jobs matter, and the command that runs the due ones.
-8. Whether a pack fits: read the first line of each `packs/*/PACK.md` in this skill, offer a match, and copy that pack's files to `<demos dir>/adapter/`. With no match, write the adapter from `templates/demo.config.mjs`.
+8. Whether a pack fits: read the first line of each `packs/*/PACK.md` in this skill, offer a match, and copy the files its `PACK.md` lists to `<demos dir>/adapter/`. With no match, write the adapter from `templates/demo.config.mjs`.
 
 ## Steps
 

@@ -8,6 +8,7 @@ export const story = {
   // variant: '<variant-key>', // required when the config declares variants
   video: 'us-NN-<slug>.mp4', // same name as this file
   // user: '<user-key>', loggedOut: true, users: ['<second user>'], viewport: { width: 390, height: 844 },
+  // appliesToAll: true, // the story file labels it "All …" variants
   expectations: [
     // text is the story file's Expected line, verbatim.
     { id: 'E1', label: '<Badge text>', text: 'After step 2 the screen shows the heading "<Exact heading>".' },

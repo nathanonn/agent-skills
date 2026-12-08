@@ -1,6 +1,6 @@
 # Agent Skills
 
-16 skills and 2 Claude Code plugins for autonomous development workflows: planning, orchestration, Codex `/goal` bundles, WordPress, design systems and handoffs. The skills install into Claude Code, Codex, Cursor, GitHub Copilot and other agents; the plugins need Claude Code.
+16 skills and 2 Claude Code plugins for autonomous development workflows: planning, orchestration, Codex `/goal` bundles, WordPress, design systems, testing and handoffs. The skills install into Claude Code, Codex, Cursor, GitHub Copilot and other agents; the plugins need Claude Code.
 
 By [Nathan Onn](https://www.nathanonn.com)
 
