@@ -16,7 +16,7 @@ Time: one story takes about 70 seconds (about 12 of them reset); 35 stories take
 
 Triage the note, apply its fix, run `run.mjs us-NN`. Then run a regression scratch run for every other story that shares the changed script, profile or helper (below). Only the stories whose picture changed overwrite `videos/`; commit the re-recordings once, since git history keeps every version of each binary.
 
-Finish with `run.mjs --lint` and `run.mjs --report`: fix every drifted index row from its latest non-scratch record, update Recording environment from the same records, say which rows changed, and report once both are clean.
+Finish with `run.mjs --lint` and `run.mjs --report`: fix every drifted index row from its latest non-scratch record, replace Recording environment with the block `--report` prints, add a Re-recording rounds line (date, story IDs, triage class), say which rows changed, and report once both are clean.
 
 ## Exit codes
 

@@ -22,14 +22,18 @@ Real app bugs a check caught or a video showed.
 | ID | Symptom | Status | Fix commit |
 |---|---|---|---|
 
+Observations: things a video shows that are not failures (by design, accepted), each with who accepted it and when.
+- <what the video shows>: <why it is not a failure> (<who>, <date>)
+
 Re-recording rounds:
 - <date>: <story ids> re-recorded because <class of note>.
 
 ## Recording environment
 
-- Command(s): `<copy each distinct "command" of the latest .last-run/*.json records exactly>`
-- Versions (copy exactly as the run printed them): <app stack, browser, Playwright> on <date>
-- Resolution and encoding: <as printed by the run>
+<Paste the block `run.mjs --report` prints, built from the latest non-scratch records; replace it after every recording round.>
+- Command(s): filled by a recording run
+- Versions: filled by a recording run
+- Resolution and encoding: filled by a recording run
 
 ## Not covered
 

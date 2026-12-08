@@ -1,4 +1,4 @@
-# user-story demos: replace <demos dir> with the folder (default docs/user_stories_demo) and <release> with each release label
+# user-story demos: replace <demos dir> with the folder (default docs/user_stories_demo)
 <demos dir>/_toolkit/node_modules/
 <demos dir>/_toolkit/.confirmed-targets.json
-<demos dir>/<release>/.last-run/
+<demos dir>/*/.last-run/

@@ -42,6 +42,8 @@ As a <role> who <situation>, I want to <goal>, so that <benefit>.
 
 The linter reads the profile and variant from the Starting state bullet: the profile as `` `key` (profile) ``, the variant as `variant \`key\`` (or `<variantLabel lowercased> \`key\``, for example ``plan `free` ``). The metadata line names the variant with the config's `variantLabel`; leave it out when the config declares no variants.
 
+Optional parts follow the variant in the Starting state bullet, in this order and only when they apply: `· logged out` (the script sets `loggedOut: true`), `` · `prepare`: <what it changes> ``, `· viewport <W>×<H>` (the script's `viewport`). The linter warns when `logged out` or the viewport differs from the script.
+
 ## Writing rules
 
 - ID `US-NN`: two digits (three above 99), unique and ascending across all area files in order; gaps are allowed because IDs are never reused. Slug: at most 5 words, lowercase, hyphens. Files: `us-NN-<slug>.mjs` and `.mp4`.
@@ -50,5 +52,5 @@ The linter reads the profile and variant from the Starting state bullet: the pro
 - Check the outcome where it matters (stored state, the visitor's view, a notice's text), not only that a click worked.
 - A story is a clean path of about 30 to 60 seconds for a full flow; short flows may be shorter.
 - On-screen content is realistic: a believable name, titles and copy, never "test", "foo" or lorem ipsum.
-- A story names exactly one profile and, when variants exist, exactly one variant. A story whose behaviour is identical on every variant may be labelled "All variants" in the story file and index; it is still recorded once, on the one variant in `story.variant`.
+- A story names exactly one profile and, when variants exist, exactly one variant. A story whose behaviour is identical on every variant may be labelled "All variants" in the story file and index; it is still recorded once, on the one variant in `story.variant`. Set `story.appliesToAll: true` in the script; the title card then says so, and the linter warns when the label and the flag disagree.
 - Re-entering this phase: add stories under new IDs; leave existing stories and the user's edits alone unless asked.

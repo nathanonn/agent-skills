@@ -20,7 +20,7 @@ An ES module with steps and checks only; everything it needs comes from `d` and 
 | `run(d)` | yes | `async (d) => void`; throwing marks a failed step |
 | `prepare(env)` | no | `async (env) => object \| void`; seeding after `reset`, before recording; a returned object merges into `env.state` and `d.state` |
 
-`story.id` is `US-NN` and matches the file name; `video` is `us-NN-<slug>.mp4`; `profile` is a key of `config.profiles`; `variant` is required when the config declares variants. `expectations` is `[{ id: 'E1', label, text }]`. `loggedOut: true` records as a visitor. `user` is a key of `config.users` (default `config.defaultUser`); `users` lists further users to log in first, for `d.switchUser`. `viewport: { width, height }` sets a narrower size, for example a phone; the overlay adapts below 640 px.
+`story.id` is `US-NN` and matches the file name; `video` is `us-NN-<slug>.mp4`; `profile` is a key of `config.profiles`; `variant` is required when the config declares variants. `expectations` is `[{ id: 'E1', label, text }]`. `appliesToAll: true` goes with a story the story file labels "All …" variants; it still records on `variant`, and the title card says `<variantLabel>: all`. `loggedOut: true` records as a visitor. `user` is a key of `config.users` (default `config.defaultUser`); `users` lists further users to log in first, for `d.switchUser`. `viewport: { width, height }` sets a narrower size, for example a phone; the overlay adapts below 640 px.
 
 ## The Demo object `d`
 
@@ -46,7 +46,7 @@ Defaults come from `config.pacing`.
 | `pause(ms)`, `runJobs()` | Sleep; call `config.runJobs(env)` (async; an error when the config has none) |
 | `readDownload(download, {encoding})` | The bytes of a download, fetched through `config.readRemoteFile` for a remote browser (text by default, `{ encoding: null }` for a Buffer) |
 | `check(id, fn)` | One expectation: runs `fn(t)`; pass shows a green badge, fail a red badge and the story continues; an unknown id throws |
-| `overlay(name, ...args)`, `endCard(ms=2400)` | Low-level overlay call; the recorder calls `endCard` after `run` |
+| `overlay(name, ...args)`, `endCard(ms=2400)` | Low-level overlay call; after `run` the recorder holds the last screen for `pacing.holdMs` (1500), then calls `endCard` |
 
 `t` helpers poll every 200 ms for 8000 ms (`pacing.checkTimeoutMs`), then throw `<what>: expected <x>, got <y>`:
 
@@ -54,11 +54,13 @@ Defaults come from `config.pacing`.
 |---|---|
 | `t.text(what, locator, expected, {mode='exact'\|'startsWith'\|'contains', timeout})` | Visible text of the first match, whitespace collapsed; `expected` may be a RegExp |
 | `t.value`, `t.count`, `t.attr`, `t.visible` | Input value, match count, attribute, first match visible |
+| `t.poll(what, get, ok, {timeout, expected})` | Any value the helpers above do not cover: polls `get()` until `ok(value)` holds and returns that value; `expected` describes it in the error |
 | `t.equal(what, actual, expected)`, `t.ok(what, cond, detail?)` | No polling |
 
 ## Rules and pitfalls
 
 - Navigate by clicking, as a person would; `d.goto` reaches the starting screen and serves steps that say "Open <page>".
+- End on the outcome: finish with `d.highlight(<proof>, 2500)` so a viewer can read it before the end card.
 - A check asserts the Expected line's facts. Keep it exactly as strict as the line: never loosen it, skip it, or wrap it in a catch to avoid a failure.
 - Never use a synchronous child process or other long synchronous call in a script, `prepare` or helper: it freezes the video and lint fails it. Use `d.runJobs()` or `exec()` from `_toolkit/adapter-kit.mjs`.
 - Background work: start `d.runJobs()` without awaiting, then await it before checking. Background jobs often do not run on their own on a local target; anything depending on them (counts, "updating" states) is triggered through `runJobs`.

@@ -31,7 +31,7 @@ Goal: `node <demos dir>/_toolkit/run.mjs --check` exits 0. Propose every answer 
 
 2. Copy `toolkit/` to `<demos dir>/_toolkit/`, leaving out `node_modules` (the copy command is under "Toolkit version and upgrades"). Run `npm ci` inside `_toolkit/`. Nothing else from this skill goes into the project except a chosen pack's files (to `adapter/`) and the templates you fill in.
 3. Write `<demos dir>/demo.config.mjs` from `templates/demo.config.mjs`, or from the chosen pack's `example.config.mjs` (field reference: `adapter-contract.md`; the pack's `PACK.md` says which files go where and what the project fills in); project code lives in `adapter/` or the config.
-4. Add the lines of `templates/gitignore-snippet.txt` to the project's `.gitignore`, with the demos dir and release label filled in.
+4. Add the lines of `templates/gitignore-snippet.txt` to the project's `.gitignore`, with the demos dir filled in. Then run `git check-ignore -v <demos dir>/<release>/videos/x.mp4`: if it prints a project rule that ignores MP4s, ask the user whether the videos go in git, and on a yes add `!<demos dir>/*/videos/*.mp4` below that rule.
 5. Fill `<release>/README.md` from `templates/index.md` later, in phase 2.
 6. Run `--check`. The browser and ffmpeg builds are installed by the command that the preflight line prints when one is missing (the pinned Playwright's own installer).
 

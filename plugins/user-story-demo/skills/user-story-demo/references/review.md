@@ -4,9 +4,9 @@ Goal: `run.mjs --report` shows no index drift and no unexplained budget warning,
 
 ## Steps
 
-1. Run `node <demos dir>/_toolkit/run.mjs --report`: sizes, durations, budget warnings and index drift (an index row that differs from the story's latest non-scratch record, a row without a video, a video without a row).
+1. Run `node <demos dir>/_toolkit/run.mjs --report`: sizes, durations, budget warnings, a Recording environment block built from the latest non-scratch records, and index drift (an index row that differs from the story's latest non-scratch record, a row without a video, a video without a row, a command of the latest records missing from Recording environment). A `NOTE` names pass or fail rows that have no record on this machine; they were not checked.
 2. Review frames, not playback: `ffprobe -v error -show_entries format=duration,size -of default=nw=1 <mp4>` for metadata, and `run.mjs --contact-sheet us-NN` for a frame grid (it prints the PNG's path). Look at the sheet with the file viewer. A fresh pair of eyes is best: a pass with no memory of writing the script, or a separate agent where available.
-3. Fill the index (`<release>/README.md`) from non-scratch records only: Result, Recorded, Recording environment (the `command` field of the latest records, copied exactly, one line per distinct command; the versions exactly as the run printed them, with the date; resolution and the encode line), Findings, Not covered. Never type versions from docs.
+3. Fill the index (`<release>/README.md`) from non-scratch records only: Result, Recorded, Recording environment (paste the block `--report` prints, replacing the old one), Findings, Observations, Not covered. Never type versions from docs.
 4. Walk the checklist.
 
 ## Frame review list

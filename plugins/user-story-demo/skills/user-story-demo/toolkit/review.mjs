@@ -196,8 +196,9 @@ function stepQuotes( stepLine ) {
 /* ---------------------------------------------------------------- story files */
 
 /**
- * Parse one area file into stories: { id, num, title, line, profile, variant, video, script,
- * steps, expected, problems }. A story starts at a `## US-NN` heading and runs to the next `## `.
+ * Parse one area file into stories: { id, num, title, line, profile, variant, allVariants,
+ * loggedOut, viewport, video, script, steps, expected }. A story starts at a `## US-NN` heading
+ * and runs to the next `## `.
  */
 function parseStoryFile( text, config ) {
 	const lines = text.split( /\r?\n/ );
@@ -206,6 +207,8 @@ function parseStoryFile( text, config ) {
 	let section = 'meta';
 	let fence = false;
 	const variantRe = new RegExp( `(?:variant|${ escapeRe( config.variantLabel || 'Variant' ) })\\s*[:=]?\\s*\`([^\`]+)\``, 'i' );
+	// The metadata line's variant part says "All …" for a story that applies to every variant.
+	const allRe = new RegExp( `\\*\\*${ escapeRe( config.variantLabel || 'Variant' ) }:?\\*\\*:?\\s*All\\b`, 'i' );
 	lines.forEach( ( raw, idx ) => {
 		const line = raw.replace( /\s+$/, '' );
 		if ( /^\s*(```|~~~)/.test( line ) ) {
@@ -217,7 +220,7 @@ function parseStoryFile( text, config ) {
 		}
 		const head = /^##\s+(US-\d+)\s*(?:[—–-]+\s*(.*))?$/i.exec( line );
 		if ( head ) {
-			cur = { id: head[ 1 ].toUpperCase(), num: Number( head[ 1 ].slice( 3 ) ), title: ( head[ 2 ] || '' ).trim(), line: idx + 1, steps: [], expected: [], profile: null, variant: null, video: null, script: null, startingState: false };
+			cur = { id: head[ 1 ].toUpperCase(), num: Number( head[ 1 ].slice( 3 ) ), title: ( head[ 2 ] || '' ).trim(), line: idx + 1, steps: [], expected: [], profile: null, variant: null, video: null, script: null, startingState: false, allVariants: false, loggedOut: false, viewport: null };
 			stories.push( cur );
 			section = 'meta';
 			return;
@@ -244,6 +247,13 @@ function parseStoryFile( text, config ) {
 				cur.profile = ticks[ 0 ] || null;
 				const v = variantRe.exec( line );
 				cur.variant = v ? v[ 1 ] : ticks[ 1 ] || null;
+				// Optional trailing parts: "· logged out", "· viewport 390×844".
+				cur.loggedOut = /·\s*logged out\b/i.test( line );
+				const vp = /·\s*viewport\s+(\d+)\s*[×x]\s*(\d+)/i.exec( line );
+				cur.viewport = vp ? { width: Number( vp[ 1 ] ), height: Number( vp[ 2 ] ) } : null;
+			}
+			if ( allRe.test( line ) ) {
+				cur.allVariants = true;
 			}
 			const v = /\*\*Video:?\*\*:?\s*`([^`]+)`/i.exec( line );
 			if ( v ) {
@@ -523,6 +533,17 @@ export async function lint( ctx ) {
 		if ( config.variants && entry.variant && story.variant && entry.variant !== story.variant ) {
 			add( file, `story.variant "${ story.variant }" differs from the story file's variant "${ entry.variant }"` );
 		}
+		// The story file's labels against the script's flags (warnings).
+		if ( config.variants && entry.allVariants !== Boolean( story.appliesToAll ) ) {
+			warnings.push( { file, message: entry.allVariants ? `${ entry.file } labels ${ entry.id } "All …" but the script does not set story.appliesToAll: true` : `story.appliesToAll is set but ${ entry.file } does not label ${ entry.id } "All …" in its ${ config.variantLabel } line` } );
+		}
+		if ( entry.startingState && entry.loggedOut !== Boolean( story.loggedOut ) ) {
+			warnings.push( { file, message: entry.loggedOut ? `${ entry.file } says ${ entry.id } starts logged out but the script does not set story.loggedOut: true` : `story.loggedOut is set but the Starting state of ${ entry.id } in ${ entry.file } does not say "· logged out"` } );
+		}
+		const vpOf = ( v ) => ( v ? `${ v.width }×${ v.height }` : null );
+		if ( entry.startingState && vpOf( entry.viewport ) !== vpOf( isObj( story.viewport ) ? story.viewport : null ) ) {
+			warnings.push( { file, message: `the Starting state of ${ entry.id } in ${ entry.file } says ${ entry.viewport ? `viewport ${ vpOf( entry.viewport ) }` : 'no viewport' }, the script ${ isObj( story.viewport ) ? `sets story.viewport ${ vpOf( story.viewport ) }` : 'sets no story.viewport' }` } );
+		}
 	}
 
 	for ( const f of found ) {
@@ -584,6 +605,56 @@ function parseIndex( text ) {
 
 const localDate = ( d ) => `${ d.getFullYear() }-${ pad( d.getMonth() + 1 ) }-${ pad( d.getDate() ) }`;
 
+/** The text of a `## <title>` section of a Markdown file, up to the next `## ` heading ('' when missing). */
+function section( text, title ) {
+	const lines = text.split( /\r?\n/ );
+	const at = lines.findIndex( ( l ) => new RegExp( `^##\\s+${ escapeRe( title ) }\\s*$`, 'i' ).test( l.trim() ) );
+	if ( at === -1 ) {
+		return null;
+	}
+	const end = lines.findIndex( ( l, i ) => i > at && /^##\s/.test( l ) );
+	return lines.slice( at + 1, end === -1 ? undefined : end ).join( '\n' );
+}
+
+/**
+ * The index's Recording environment, built from the latest non-scratch records: each distinct
+ * command, versions line and encode line, with the stories it covers. Lines ready to paste.
+ */
+function environmentBlock( records ) {
+	const group = ( value ) => {
+		const out = new Map();
+		for ( const [ key, rec ] of [ ...records ].sort( ( a, b ) => a[ 0 ].localeCompare( b[ 0 ], 'en', { numeric: true } ) ) ) {
+			const v = value( rec );
+			if ( v ) {
+				const g = out.get( v ) || { ids: [], dates: [] };
+				g.ids.push( key.toUpperCase() );
+				if ( rec.finishedAt ) {
+					g.dates.push( String( rec.finishedAt ).slice( 0, 10 ) );
+				}
+				out.set( v, g );
+			}
+		}
+		return [ ...out ];
+	};
+	const versionLine = ( v ) => ( isObj( v ) ? Object.entries( v ).map( ( [ k, val ] ) => `${ k } ${ val }` ).join( ' · ' ) : '' );
+	const commands = group( ( r ) => r.command );
+	const versions = group( ( r ) => versionLine( r.versions ) );
+	const encodes = group( ( r ) => r.encode );
+	if ( ! commands.length && ! versions.length && ! encodes.length ) {
+		return null;
+	}
+	const span = ( dates ) => {
+		const d = [ ...new Set( dates ) ].sort();
+		return d.length ? ( d.length > 1 ? `${ d[ 0 ] } to ${ d[ d.length - 1 ] }` : d[ 0 ] ) : 'date unknown';
+	};
+	const list = ( title, items, fmt ) => [ `- ${ title }:`, ...items.map( ( [ v, g ] ) => `  - ${ fmt( v, g ) } (${ g.ids.join( ', ' ) })` ) ];
+	return [
+		...list( 'Command(s)', commands, ( v ) => `\`${ v }\`` ),
+		...list( 'Versions', versions, ( v, g ) => `${ v } on ${ span( g.dates ) }` ),
+		...list( 'Resolution and encoding', encodes, ( v ) => v ),
+	];
+}
+
 export async function report( ctx ) {
 	const release = needRelease( ctx, '--report' );
 	if ( ! release ) {
@@ -623,8 +694,10 @@ export async function report( ctx ) {
 	const scripts = new Set( listStoryScripts( dir ).map( ( s ) => s.key ) );
 
 	let index = null;
+	let readme = '';
 	try {
-		index = parseIndex( await readFile( path.join( dir, 'README.md' ), 'utf8' ) );
+		readme = await readFile( path.join( dir, 'README.md' ), 'utf8' );
+		index = parseIndex( readme );
 	} catch ( e ) {
 		index = undefined; // no file
 	}
@@ -677,7 +750,14 @@ export async function report( ctx ) {
 		warnings.push( `release videos total ${ ( totalBytes / MB ).toFixed( 1 ) } MB, over the release budget of ${ config.budgets.releaseMB } MB` );
 	}
 
+	const env = environmentBlock( records );
+	if ( env ) {
+		console.log( '\nRecording environment, from the latest non-scratch records (paste it into the index):' );
+		console.log( env.join( '\n' ) );
+	}
+
 	// Index drift.
+	const notes = [];
 	if ( index === undefined ) {
 		drift.push( 'no index: README.md is missing in the release folder' );
 	} else if ( index === null ) {
@@ -730,6 +810,23 @@ export async function report( ctx ) {
 				drift.push( `${ key.toUpperCase() }: has a ${ rec.status } record but no row in the index` );
 			}
 		}
+		// Recording environment: every command of the latest records appears in that section.
+		const envText = section( readme, 'Recording environment' );
+		const commands = [ ...new Set( [ ...records.values() ].map( ( r ) => r.command ).filter( Boolean ) ) ];
+		if ( commands.length && envText === null ) {
+			drift.push( 'README.md has no "## Recording environment" section; paste the block above' );
+		} else {
+			for ( const c of commands ) {
+				if ( ! envText.includes( c ) ) {
+					drift.push( `Recording environment does not list the command \`${ c }\` of the latest records; paste the block above` );
+				}
+			}
+		}
+		// Rows that claim a result this machine cannot check.
+		const unchecked = index.filter( ( row ) => ( row.result === 'pass' || row.result === 'fail' ) && ! records.has( row.key ) );
+		if ( unchecked.length ) {
+			notes.push( `${ unchecked.length } index row(s) have no run record on this machine (${ unchecked.map( ( r ) => r.id ).join( ', ' ) }); their Result and Recorded were not checked` );
+		}
 	}
 
 	console.log( '' );
@@ -738,6 +835,9 @@ export async function report( ctx ) {
 	}
 	for ( const d of drift ) {
 		console.log( `DRIFT: ${ d }` );
+	}
+	for ( const n of notes ) {
+		console.log( `NOTE: ${ n }` );
 	}
 	console.log( `Report: ${ keys.length } stories, ${ videos.size } videos, ${ warnings.length } budget warning(s), ${ drift.length } index drift item(s)` );
 	return drift.length ? 1 : 0;
