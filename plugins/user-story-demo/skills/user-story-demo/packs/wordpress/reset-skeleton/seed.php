@@ -25,6 +25,12 @@ const DEMO_SHIMS = array( 'demo-videos-variant.php' );
 /** Throwaway password for every seeded demo user (the adapter's `password` option). */
 const DEMO_PASSWORD = 'change-me-demo-only';
 
+/**
+ * User meta keys the reset deletes from every demo user, by prefix (dismissed hints, notices).
+ * Users survive a reset, so their dismissals do too unless listed here. Example: array( 'myplugin_' ).
+ */
+const DEMO_USER_META_PREFIXES = array();
+
 function demo_json( $v ) {
 	echo wp_json_encode( $v, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE ) . "\n";
 }
@@ -42,15 +48,38 @@ function demo_shims_left() {
 	return array_values( array_filter( DEMO_SHIMS, function ( $f ) { return file_exists( WPMU_PLUGIN_DIR . '/' . $f ); } ) );
 }
 
-/** A user with the throwaway password (created or reset). */
+/** A user with the throwaway password (created or reset), with a quiet admin. */
 function demo_user( $login, $role, $display_name ) {
 	$user = get_user_by( 'login', $login );
 	$id   = $user ? $user->ID : wp_insert_user( array( 'user_login' => $login, 'user_pass' => DEMO_PASSWORD, 'user_email' => $login . '@example.org', 'role' => $role ) );
 	wp_set_password( DEMO_PASSWORD, $id );
 	wp_update_user( array( 'ID' => $id, 'role' => $role, 'display_name' => $display_name ) );
-	// No welcome guides in the block editor.
+	// The project's per-user state from the last story (DEMO_USER_META_PREFIXES).
+	foreach ( array_keys( get_user_meta( $id ) ) as $key ) {
+		foreach ( DEMO_USER_META_PREFIXES as $prefix ) {
+			if ( 0 === strpos( $key, $prefix ) ) {
+				delete_user_meta( $id, $key );
+			}
+		}
+	}
+	// No welcome guides in the block editor, no Dashboard welcome panel, no WordPress pointers.
 	update_user_meta( $id, 'wp_persisted_preferences', array( 'core/edit-post' => array( 'welcomeGuide' => false ), 'core' => array( 'welcomeGuide' => false ), '_modified' => gmdate( 'c' ) ) );
+	update_user_meta( $id, 'show_welcome_panel', 0 );
+	update_user_meta( $id, 'dismissed_wp_pointers', 'wp330_toolbar,wp330_saving_widgets,wp340_choose_image_from_library,wp340_customize_current_theme_link,wp350_media,wp360_revisions,wp360_locks,wp390_widgets,wp496_privacy' );
+	// Optional: hide every Dashboard box (then hide the empty placeholders with the config's pageCss).
+	// update_user_meta( $id, 'metaboxhidden_dashboard', array( 'dashboard_right_now', 'dashboard_activity', 'dashboard_quick_press', 'dashboard_primary', 'dashboard_site_health' ) );
 	return $id;
+}
+
+/** A post created from WP-CLI, which has no current user: the author defaults to the seeded admin. */
+function demo_post( $args ) {
+	$admin = get_user_by( 'login', 'admin' );
+	$id    = wp_insert_post( array_merge( array( 'post_status' => 'publish', 'post_author' => $admin ? (int) $admin->ID : 0 ), $args ), true );
+	if ( is_wp_error( $id ) ) {
+		fwrite( STDERR, 'seed.php: demo_post: ' . $id->get_error_message() . "\n" );
+		exit( 1 );
+	}
+	return (int) $id;
 }
 
 switch ( $op ) {
@@ -69,6 +98,8 @@ switch ( $op ) {
 
 	case 'restore':
 		demo_remove_shims();
+		// Project: when this site is also the test suite's site, put back the suite's baseline for
+		// every setting the reset changes outside content (theme, dev plugins, plan).
 		demo_json( array( 'restored' => true, 'shims' => demo_shims_left() ) );
 		break;
 

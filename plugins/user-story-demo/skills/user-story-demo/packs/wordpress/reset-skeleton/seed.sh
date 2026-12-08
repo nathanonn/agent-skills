@@ -5,7 +5,7 @@
 #   seed.sh profile <profile> <variant>   full reset to a starting state; prints the state as JSON
 #   seed.sh restore <variant>             back to the default state after a story (remove every shim)
 #   seed.sh jobs <hook…>                  run scheduled events by hook name; "prefix_*" matches a prefix
-#   seed.sh versions                      {"WordPress": "...", "PHP": "..."} as the site reports them
+#   seed.sh versions                      WordPress, PHP, the active theme and each WP_VERSION_PLUGINS plugin
 #   seed.sh <project op> [args]           anything else is passed to seed.php
 #
 # Every op prints one JSON line last; other output is ignored by the adapter.
@@ -18,6 +18,8 @@
 #               WP_CLI="ssh demo-box wp --path=/srv/site"
 #               WP_CLI="docker compose exec -T wordpress wp --allow-root"
 #             It must pass stdin through (seed.php is piped to `wp eval-file -`).
+#   WP_VERSION_PLUGINS  plugin slugs `versions` reports, space-separated (the plugin under test
+#             first); set it in the adapter's resetEnv.
 
 set -euo pipefail
 
@@ -71,6 +73,8 @@ case "${1:-}" in
 		;;
 	restore)
 		# ---- project: back to the default state, e.g. remove every must-use shim. ----
+		# When this site is also the test suite's site, set back everything the reset changes
+		# outside content (theme, dev plugins such as Query Monitor, plan) to the suite's baseline.
 		php_op restore "${2:-}"
 		;;
 	jobs)
@@ -95,7 +99,14 @@ case "${1:-}" in
 	versions)
 		wpv="$(last wp core version)"
 		phpv="$(last wp eval 'echo PHP_VERSION;')"
-		printf '{"WordPress":"%s","PHP":"%s"}\n' "$(json_escape "$wpv")" "$(json_escape "$phpv")"
+		theme="$(last wp theme list --status=active --field=title) $(last wp theme list --status=active --field=version)"
+		out="$(printf '"WordPress":"%s","PHP":"%s","Theme":"%s"' "$(json_escape "$wpv")" "$(json_escape "$phpv")" "$(json_escape "$theme")")"
+		for slug in ${WP_VERSION_PLUGINS:-}; do
+			title="$(last wp plugin get "$slug" --field=title)"
+			ver="$(last wp plugin get "$slug" --field=version)"
+			out+="$(printf ',"%s":"%s"' "$(json_escape "$title")" "$(json_escape "$ver")")"
+		done
+		printf '{%s}\n' "$out"
 		;;
 	'')
 		sed -n '2,20p' "$0" >&2

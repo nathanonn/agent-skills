@@ -12,7 +12,7 @@ export default wordpress( {
 	variants: { free: { label: 'Free' }, premium: { label: 'Premium' } },
 	variantLabel: 'Plan',
 	resetCommand: [ 'bash', 'adapter/seed.sh' ], // the project's own reset, built on the pack skeleton
-	resetEnv: { WP_CLI: 'wp --path=/path/to/disposable/site' }, // how seed.sh reaches WP-CLI
+	resetEnv: { WP_CLI: 'wp --path=/path/to/disposable/site', WP_VERSION_PLUGINS: 'example-plugin' }, // how seed.sh reaches WP-CLI; plugins `versions` reports
 	password: 'change-me-demo-only', // the throwaway password seed.php sets; not a real credential
 	jobHooks: [ 'example_plugin_*' ], // scheduled hooks d.runJobs() runs
 	resetNotes: 'Deletes every post, page, user and plugin setting on the disposable site and seeds the demo content.',
