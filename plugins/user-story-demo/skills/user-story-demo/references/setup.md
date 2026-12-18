@@ -10,7 +10,7 @@ Goal: `node <demos dir>/_toolkit/run.mjs --check` exits 0. Propose every answer 
    - Otherwise: ask for a disposable URL.
 
    Wait for the answer; leave the named URL untouched either way.
-3. How to log in; which users exist and their roles.
+3. How the app logs users in (the method, for example a login form, SSO or a token) and which users exist with their roles. Never ask for or accept a real password, token or other credential in the conversation: the reset seeds demo users with a throwaway password the adapter sets. If the user offers a real credential, decline it and use seeded demo users instead.
 4. How to reset data; how each profile (a named starting state) is built.
 5. Variants, if the project has a second axis such as plan or role (see the adapter contract).
 6. Browser: local Chromium (default), or a CDP URL of a browser on another machine or container.

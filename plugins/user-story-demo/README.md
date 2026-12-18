@@ -2,9 +2,9 @@
 
 Record checked MP4 demo videos of a web app's user stories, where each video doubles as a test. Includes a WordPress pack. Beta.
 
-Version 0.1.0 (beta) · Works with: Any agent · [SKILL.md](skills/user-story-demo/SKILL.md)
+Version 0.1.1 (beta) · Works with: Any agent · [SKILL.md](skills/user-story-demo/SKILL.md)
 
-**Beta.** Version 0.1.0. It is built for any web app a browser can open, and ships a WordPress pack. So far it has been tested only on a few WordPress plugins. Other web apps and stacks are untested and may hit gaps. Issues and reports are welcome.
+**Beta.** Version 0.1.1. It is built for any web app a browser can open, and ships a WordPress pack. So far it has been tested only on a few WordPress plugins. Other web apps and stacks are untested and may hit gaps. Issues and reports are welcome.
 
 ## What it does
 

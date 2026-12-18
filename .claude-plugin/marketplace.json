@@ -195,7 +195,7 @@
       "displayName": "User Story Demo",
       "source": "./plugins/user-story-demo",
       "description": "Record checked MP4 demo videos of a web app's user stories, where each video doubles as a test. Includes a WordPress pack. Beta.",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "author": {
         "name": "Nathan Onn"
       },

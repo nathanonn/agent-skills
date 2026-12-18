@@ -1,6 +1,6 @@
 {
   "name": "user-story-demo-toolkit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Records checked user-story demo videos: runner, recorder, overlay and review tools.",
   "private": true,
   "type": "module",

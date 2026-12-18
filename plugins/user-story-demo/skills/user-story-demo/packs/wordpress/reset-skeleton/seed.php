@@ -1,7 +1,8 @@
 <?php
 /**
  * Starting states for the demo videos (WordPress pack skeleton). The project fills it in; it runs
- * on the disposable site only, piped by seed.sh to `wp eval-file - <op> [args]`.
+ * on the disposable site only, piped by seed.sh to `wp eval-file - <op> [args]`. It refuses to run
+ * on any site not marked local or development (WP_ENVIRONMENT_TYPE).
  *
  *   reset            wipe the content and settings the stories touch, then seed the demo content,
  *                    the demo users (one throwaway password, set here, never a real credential)
@@ -23,11 +24,13 @@ $a  = array_slice( $args, 1 );
 const DEMO_SHIMS = array( 'demo-videos-variant.php' );
 
 /**
- * Throwaway password for every seeded demo user (the adapter's `password` option). demo_user()
- * sets it on existing users too: on a site shared with a test suite, use the password the suite
- * already uses for those users (and keep their display names), or seed separate demo users.
+ * Throwaway password for every seeded demo user, empty until the project sets it. Pick a fresh
+ * random value for this disposable site (never a real password) and put the same value in the
+ * adapter's `password` option. demo_user() sets it on existing users too: on a site shared with a
+ * test suite, use the password the suite already uses for those users (and keep their display
+ * names), or seed separate demo users.
  */
-const DEMO_PASSWORD = 'change-me-demo-only';
+const DEMO_PASSWORD = '';
 
 /**
  * User meta keys the reset deletes from every demo user, by prefix (dismissed hints, notices).
@@ -54,6 +57,10 @@ function demo_shims_left() {
 
 /** A user with the throwaway password (created or reset), with a quiet admin. */
 function demo_user( $login, $role, $display_name ) {
+	if ( '' === DEMO_PASSWORD ) {
+		fwrite( STDERR, "seed.php: DEMO_PASSWORD is empty. Set a throwaway password for this disposable site (never a real one) and put the same value in the adapter's `password` option.\n" );
+		exit( 2 );
+	}
 	$user = get_user_by( 'login', $login );
 	$id   = $user ? $user->ID : wp_insert_user( array( 'user_login' => $login, 'user_pass' => DEMO_PASSWORD, 'user_email' => $login . '@example.org', 'role' => $role ) );
 	wp_set_password( DEMO_PASSWORD, $id );
@@ -84,6 +91,12 @@ function demo_post( $args ) {
 		exit( 1 );
 	}
 	return (int) $id;
+}
+
+$env_type = wp_get_environment_type();
+if ( ! in_array( $env_type, array( 'local', 'development' ), true ) ) {
+	fwrite( STDERR, "seed.php: refusing to run: this site reports environment type '$env_type'. Only a disposable site marked local or development is allowed. Mark it with define( 'WP_ENVIRONMENT_TYPE', 'local' ); in its wp-config.php (wp-env already sets 'local').\n" );
+	exit( 2 );
 }
 
 switch ( $op ) {
