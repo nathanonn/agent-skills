@@ -93,6 +93,10 @@ function demo_post( $args ) {
 	return (int) $id;
 }
 
+if ( ! function_exists( 'wp_get_environment_type' ) ) {
+	fwrite( STDERR, "seed.php: wp_get_environment_type() is missing: this pack needs WordPress 5.5 or newer.\n" );
+	exit( 2 );
+}
 $env_type = wp_get_environment_type();
 if ( ! in_array( $env_type, array( 'local', 'development' ), true ) ) {
 	fwrite( STDERR, "seed.php: refusing to run: this site reports environment type '$env_type'. Only a disposable site marked local or development is allowed. Mark it with define( 'WP_ENVIRONMENT_TYPE', 'local' ); in its wp-config.php (wp-env already sets 'local').\n" );
@@ -101,6 +105,10 @@ if ( ! in_array( $env_type, array( 'local', 'development' ), true ) ) {
 
 switch ( $op ) {
 	case 'reset':
+		if ( '' === DEMO_PASSWORD ) {
+			fwrite( STDERR, "seed.php: DEMO_PASSWORD is empty. Set a throwaway password for this disposable site (never a real one) and put the same value in the adapter's `password` option.\n" );
+			exit( 2 );
+		}
 		// Project: wipe what the stories touch (posts, pages, options), then seed realistic content.
 		demo_user( 'admin', 'administrator', 'Site Owner' );
 		demo_json( array( 'ok' => true ) );

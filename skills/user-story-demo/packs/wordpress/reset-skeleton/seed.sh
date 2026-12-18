@@ -12,7 +12,9 @@
 #
 # Environment:
 #   BASE_URL  the target's URL (set by the toolkit). The script refuses (exit 2) unless the site's
-#             own `home` option equals it, so a mis-pointed WP_CLI never resets another site.
+#             own `home` option equals it, so a mis-pointed WP_CLI never resets another site. It also
+#             refuses (exit 2) unless the site's environment type is local or development
+#             (WP_ENVIRONMENT_TYPE; wp-env sets 'local'), for every op.
 #   WP_CLI    the WP-CLI command prefix, word-split (default "wp"). Examples:
 #               WP_CLI="wp --path=/var/www/demo"
 #               WP_CLI="ssh demo-box wp --path=/srv/site"
@@ -60,6 +62,18 @@ if [ "$home" != "$want" ]; then
 	{ wp option get home 2>&1 || true; } | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 15 | sed 's/^/  /' >&2 || true
 	exit 2
 fi
+
+# Environment type: only a site marked local or development may be touched (WordPress 5.5+).
+env_type="$(last wp eval 'echo wp_get_environment_type();' 2>/dev/null || true)"
+case "$env_type" in
+	local | development) ;;
+	*)
+		echo "seed.sh: refusing to run: this site reports environment type '${env_type:-<no answer>}'. Only a disposable site marked local or development is allowed. Mark it with define( 'WP_ENVIRONMENT_TYPE', 'local' ); in its wp-config.php (wp-env already sets 'local')." >&2
+		echo "seed.sh: \`${WP_CLI:-wp} eval 'echo wp_get_environment_type();'\` said:" >&2
+		{ wp eval 'echo wp_get_environment_type();' 2>&1 || true; } | tr -d '\r' | grep -v '^[[:space:]]*$' | tail -n 15 | sed 's/^/  /' >&2 || true
+		exit 2
+		;;
+esac
 
 case "${1:-}" in
 	profile)

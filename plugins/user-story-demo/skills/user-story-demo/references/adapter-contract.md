@@ -74,7 +74,7 @@ export default {
     const page = await context.newPage();
     await page.goto(`${env.baseUrl}/login`);
     await page.getByLabel('Email').fill(`${user}@example.test`);
-    await page.getByLabel('Password').fill('demo-password'); // throwaway, set by the reset
+    await page.getByLabel('Password').fill('<throwaway demo password set by reset>');
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByText('Your notes').waitFor();
     await page.close();
