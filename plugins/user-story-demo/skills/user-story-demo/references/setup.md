@@ -52,7 +52,7 @@ node -e 'require("fs").cpSync(process.argv[1], process.argv[2], { recursive: tru
 
 The same `node -e` line makes the first copy in step 2 (a plain recursive copy would bring the skill's own `node_modules`).
 
-Moving from 0.1.0 re-copies only `_toolkit/`. A project's own `adapter/seed.php` from 0.1.0 has no environment-type guard and the old shared password, and its `seed.sh` has no type guard. Compare both with the pack skeleton, and offer to add the guards and set a fresh throwaway password in both `seed.php` and the config.
+Moving from 0.1.0 re-copies only `_toolkit/`. A project's own `adapter/seed.php` from 0.1.0 has no environment-type guard and the old shared password, and its `seed.sh` has no type guard. Compare both with the pack skeleton (other skeleton changes there are comments only), and offer to add the guards and the reset's empty-password check. Offer a fresh throwaway password in both `seed.php` and the config, unless the site is shared with a test suite: then keep the suite's password (PACK.md, shared-site note).
 
 ## Pitfalls
 
